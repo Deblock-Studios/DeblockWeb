@@ -114,6 +114,26 @@ function escapeAttr(url) {
   return String(url).replace(/&/g, '&amp;');
 }
 
+/* -------------------------------------------------------------------------- */
+/*                Proxy sortant (HTTP CONNECT / SOCKS4 / SOCKS5)               */
+/* -------------------------------------------------------------------------- */
+//
+// fetch() de Cloudflare ne sait pas passer par un proxy. On ouvre donc une
+// vraie connexion TCP sortante avec connect() de cloudflare:sockets, on
+// établit un tunnel (HTTP CONNECT, SOCKS5 RFC 1928/1929, SOCKS4/4a), puis on
+// parle HTTP/1.1 directement dans ce tunnel. Pour HTTPS, le tunnel est monté
+// en TLS via startTls().
+//
+// Configuration par variables d'environnement du Worker (aucune n'est requise) :
+//   PROXY_URL=socks5://user:pass@host:port
+//   PROXY_URL=socks4://host:port
+//   PROXY_URL=http://user:pass@host:port
+//   PROXY_FALLBACK=on   -> repli sur fetch direct si le proxy échoue
+//                          (désactivé par défaut : un repli silencieux
+//                           révélerait l'IP du Worker)
+//
+// Sans PROXY_URL, le worker se comporte exactement comme avant (fetch direct).
+
 // Adresses internes / locales : jamais accessibles via le proxy.
 function isForbiddenHost(hostname) {
   const h = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
@@ -175,6 +195,7 @@ function buildOutgoingHeaders(request, targetUrl, selfOrigin, hostname) {
   return headers;
 }
 
+
 /* -------------------------------------------------------------------------- */
 /*                    Favicons des favoris (via le proxy)                     */
 /* -------------------------------------------------------------------------- */
@@ -183,6 +204,32 @@ function buildOutgoingHeaders(request, targetUrl, selfOrigin, hostname) {
 // dans le cache Cloudflare puis le sert depuis notre domaine.
 const FAV_TYPES = /^image\/(png|jpeg|jpg|gif|webp|x-icon|vnd\.microsoft\.icon|svg\+xml|avif|bmp)(;|$)/i;
 const FAV_MAX_BYTES = 512 * 1024;
+
+let favCachePromise = null;
+/* Compteur local des blocages : cookie « dweb_blk » = liste compacte
+ * « heure:nombre » (une entrée par heure, 24 h glissantes au plus). Le cookie
+ * reste dans le navigateur ; l'interface additionne les entrées récentes. */
+const BLOCK_COOKIE = 'dweb_blk';
+function withBlockedCounter(request, response) {
+  try {
+    const hour = Math.floor(Date.now() / 3600000);
+    const raw = request.headers.get('Cookie') || '';
+    const m = raw.match(/(?:^|;\s*)dweb_blk=([^;]+)/);
+    const buckets = new Map();
+    if (m) {
+      for (const part of decodeURIComponent(m[1]).split(',')) {
+        const bits = part.split(':');
+        const h = Number(bits[0]);
+        const c = Number(bits[1]);
+        if (Number.isFinite(h) && Number.isFinite(c) && h >= hour - 24 && h <= hour) buckets.set(h, Math.min(c, 100000));
+      }
+    }
+    buckets.set(hour, (buckets.get(hour) || 0) + 1);
+    const value = Array.from(buckets.entries()).sort((a, b) => a[0] - b[0]).map((e) => e[0] + ':' + e[1]).join(',');
+    response.headers.append('Set-Cookie', BLOCK_COOKIE + '=' + encodeURIComponent(value) + '; Path=/; Max-Age=86400; SameSite=Lax');
+  } catch (e) {}
+  return response;
+}
 
 function favCache() {
   try {
@@ -245,7 +292,7 @@ async function handleFavicon(url, request, env, ctx) {
           if (!href || /^data:/i.test(href)) continue;
           const abs = resolveUrl(decodeEntities(href), 'https://' + host + '/');
           if (!abs) continue;
-          // Les icônes « touch » et PNG/SVG sont plus nettes que les .ico : on les essaie d'abord.
+          // Les icônes « touch » et PNG sont plus nettes que les .ico : on les essaie d'abord.
           const score = /apple-touch-icon/i.test(rel) ? 3 : /\.svg(\?|$)/i.test(abs) ? 2 : /\.png(\?|$)/i.test(abs) ? 2 : 1;
           cands.push({ abs, score });
         }
@@ -310,19 +357,33 @@ async function proxyRequest(target, request, env, ctx, selfOrigin) {
     const mode = request.headers.get('sec-fetch-mode') || '';
     const accept = request.headers.get('accept') || '';
     if (dest === 'document' || mode === 'navigate' || accept.indexOf('text/html') !== -1) {
-      return errorPage(
+      return withBlockedCounter(request, errorPage(
         'Ce domaine est bloqué par le filtre anti-publicité et anti-traqueur. Vous pouvez désactiver ce filtre dans les paramètres (roue dentée en haut à droite).',
         451,
         { title: 'Publicité ou traqueur bloqué', url: targetUrl.href }
-      );
+      ));
     }
-    return new Response(null, {
+    return withBlockedCounter(request, new Response(null, {
       status: 204,
       headers: { 'Cache-Control': 'no-store', 'X-DeblockWeb-Blocked': 'publicite' },
-    });
+    }));
   }
 
   const headers = buildOutgoingHeaders(request, targetUrl, selfOrigin || new URL(request.url).origin, targetUrl.hostname);
+
+  // WebSockets : la connexion (Upgrade: websocket) est relayée telle quelle vers
+  // la cible ; le navigateur ne voit que wss://<notre domaine>/_p/https/....
+  if ((request.headers.get('Upgrade') || '').toLowerCase() === 'websocket') {
+    try {
+      const wsHeaders = new Headers(headers);
+      wsHeaders.delete('accept-encoding');
+      wsHeaders.set('Upgrade', 'websocket');
+      wsHeaders.set('Connection', 'Upgrade');
+      return await fetch(targetUrl.href, { headers: wsHeaders });
+    } catch (e) {
+      return errorPage('WebSocket indisponible.', 502, { title: 'WebSocket indisponible', url: targetUrl.href, detail: e.message });
+    }
+  }
 
   const hasBody = request.method !== 'GET' && request.method !== 'HEAD';
   const proxyConfig = readProxyConfig(env);
@@ -399,13 +460,23 @@ async function proxyRequest(target, request, env, ctx, selfOrigin) {
 
   try {
     if (contentType.includes('text/html') || contentType.includes('application/xhtml')) {
+      const isError = response.status >= 400;
+      const bannerHtmlText = isError ? errorBannerHtml(response.status, response.statusText, targetUrl.href) : '';
+      if (response.body && request.method !== 'HEAD') {
+        outHeaders.delete('Content-Length');
+        outHeaders.delete('Content-Encoding');
+        outHeaders.delete('ETag');
+        // Le corps est relayé au fur et à mesure (pas d'attente de la page entière).
+        const stream = streamHtml(response.body, targetUrl.href, ad, bannerHtmlText);
+        return new Response(stream, { status: response.status, headers: outHeaders });
+      }
       const body = await response.text();
       outHeaders.delete('Content-Length');
       outHeaders.delete('Content-Encoding');
       let html = rewriteHtml(body, targetUrl.href);
       if (ad && ad.css) html = injectAdBlockCss(html, ad.css);
       // La cible elle-même a répondu par une erreur : on l'affiche clairement.
-      if (response.status >= 400) {
+      if (isError) {
         html = injectErrorBanner(html, response.status, response.statusText, targetUrl.href);
       }
       return new Response(html, {
@@ -415,6 +486,12 @@ async function proxyRequest(target, request, env, ctx, selfOrigin) {
     }
 
     if (contentType.includes('text/css')) {
+      if (response.body && request.method !== 'HEAD') {
+        outHeaders.delete('Content-Length');
+        outHeaders.delete('Content-Encoding');
+        outHeaders.delete('ETag');
+        return new Response(streamCss(response.body, targetUrl.href), { status: response.status, headers: outHeaders });
+      }
       const body = await response.text();
       outHeaders.delete('Content-Length');
       outHeaders.delete('Content-Encoding');
@@ -507,8 +584,12 @@ function rewriteHtml(htmlText, baseUrl) {
   // L'intégrité SRI ne peut plus être vérifiée pour les ressources réécrites.
   out = out.replace(/\s+integrity\s*=\s*(["'])[^"']*\1/gi, '');
 
-  // Injecte la cible (fiable, même si la page change de location) puis le bootstrap.
+  // Injecte :
+  //  - un <base> vers l'URL proxy du document (les URLs relatives restent sur le
+  //    proxy même si le bootstrap remet location sur le chemin d'origine du site) ;
+  //  - la cible (fiable, même si la page change de location) puis le bootstrap.
   const injection =
+    '<base href="' + escapeAttr(proxyUrl(base)) + '">' +
     '<meta name="deblockweb-target" content="' + escapeHtml(baseUrl) + '">' +
     '<script>' + BOOTSTRAP + '</script>';
   if (/<head\b[^>]*>/i.test(out)) {
@@ -611,6 +692,7 @@ function storeResponseCookies(headers, hostname) {
 }
 
 // Page d'erreur détaillée : code HTTP, URL visée, message et détail technique.
+// `message` peut contenir du texte brut : il est échappé ici.
 function errorPage(message, status, context) {
   const code = status || 500;
   const ctx = context || {};
@@ -670,9 +752,9 @@ function errorPage(message, status, context) {
 
 // Bannière native affichée en haut d'une page quand la cible répond elle-même
 // par une erreur (4xx/5xx) : code HTTP, statut et URL visés.
-function injectErrorBanner(html, status, statusText, url) {
+function errorBannerHtml(status, statusText, url) {
   const label = 'HTTP ' + status + (statusText ? ' ' + statusText : '');
-  const banner =
+  return (
     '<div id="dw-error-banner" style="position:fixed;top:0;left:0;right:0;z-index:2147483647;' +
     'display:flex;align-items:center;gap:10px;padding:9px 14px;box-sizing:border-box;' +
     'font:13px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;' +
@@ -685,10 +767,170 @@ function injectErrorBanner(html, status, statusText, url) {
     '</div>' +
     '<script>(function(){var b=document.getElementById("dw-error-banner");if(!b)return;' +
     'var x=b.querySelector("button");if(x)x.addEventListener("click",function(){b.parentNode.removeChild(b);});'
-    + '})();</' + 'script>';
+    + '})();</' + 'script>'
+  );
+}
 
+function injectErrorBanner(html, status, statusText, url) {
+  const banner = errorBannerHtml(status, statusText, url);
   if (/<body\b[^>]*>/i.test(html)) return html.replace(/<body\b[^>]*>/i, (m) => m + banner);
   return banner + html;
+}
+
+/* -------------------------------------------------------------------------- */
+/*                     Chargement progressif (streaming HTML)                 */
+/* -------------------------------------------------------------------------- */
+// Le HTML est réécrit au fil de l'eau : dès que le <head> arrive, on injecte la
+// base, la cible et le bootstrap, et on envoie le morceau au navigateur. Seule
+// une éventuelle balise incomplète en fin de morceau est gardée pour la suite.
+
+const DW_ENCODER = new TextEncoder();
+
+function dwInjection(baseUrl, baseHref, ad, bannerHtmlText) {
+  let html = '';
+  if (ad && ad.css) html += '<style data-deblockweb="adblock">' + ad.css + '</style>';
+  html += '<base href="' + escapeAttr(baseHref) + '">';
+  html += '<meta name="deblockweb-target" content="' + escapeHtml(baseUrl) + '">';
+  html += '<script>' + BOOTSTRAP + '</script>';
+  if (bannerHtmlText) html += bannerHtmlText;
+  return html;
+}
+
+// Réécrit un morceau de HTML qui se termine sur une balise complète.
+function rewriteHtmlChunk(out, base) {
+  out = out.replace(/<base\b[^>]*>/gi, '');
+  out = out.replace(/<meta\b[^>]*http-equiv\s*=\s*["']?content-security-policy["']?[^>]*>/gi, '');
+  out = out.replace(/\sping\s*=\s*(["'])[^"']*\1/gi, '');
+
+  out = out.replace(/<meta\b[^>]*http-equiv\s*=\s*["']refresh["'][^>]*>/gi, (tag) =>
+    tag.replace(/content\s*=\s*(["'])([^"']*)\1/i, (m, q, content) => {
+      const updated = content.replace(/url\s*=\s*([^;]+)/i, (mm, raw) => {
+        const abs = resolveUrl(decodeEntities(raw.trim().replace(/^['"]|['"]$/g, '')), base);
+        return abs ? 'url=' + escapeAttr(proxyUrl(abs)) : mm;
+      });
+      return 'content=' + q + updated + q;
+    })
+  );
+
+  out = out.replace(
+    /\b(href|src|action|poster|data-src|data-href|data-url|data-original|data-lazy-src|data-bg|data-bg-src|data-background|data-background-image|data-poster|data-image|data-video|data-thumb|formaction|background|cite|longdesc|manifest|xlink:href)\s*=\s*(["'])([^"']*)\2/gi,
+    (match, attr, quote, value) => {
+      const abs = resolveUrl(decodeEntities(value), base);
+      if (!abs) return match;
+      return attr + '=' + quote + escapeAttr(proxyUrl(abs)) + quote;
+    }
+  );
+
+  out = out.replace(/\b(srcset|data-srcset)\s*=\s*(["'])([^"']*)\2/gi, (match, attr, quote, value) => {
+    const rewritten = value
+      .split(',')
+      .map((part) => {
+        const piece = part.trim();
+        if (!piece) return part;
+        const bits = piece.split(/\s+/);
+        const abs = resolveUrl(decodeEntities(bits[0]), base);
+        if (!abs) return part;
+        bits[0] = proxyUrl(abs);
+        return bits.join(' ');
+      })
+      .join(', ');
+    return attr + '=' + quote + escapeAttr(rewritten) + quote;
+  });
+
+  out = out.replace(/\bstyle\s*=\s*(["'])([^"']*)\1/gi, (match, quote, value) => {
+    return 'style=' + quote + escapeAttr(rewriteCssUrls(decodeEntities(value), base)) + quote;
+  });
+
+  out = out.replace(/<style\b[^>]*>([\s\S]*?)<\/style>/gi, (full, css) => {
+    const openTag = full.slice(0, full.indexOf('>') + 1);
+    return openTag + rewriteCssUrls(css, base) + '</style>';
+  });
+
+  out = out.replace(/\s+integrity\s*=\s*(["'])[^"']*\1/gi, '');
+  return out;
+}
+
+function streamHtml(body, baseUrl, ad, bannerHtmlText) {
+  const decoder = new TextDecoder('utf-8');
+  const baseHref = proxyUrl(baseUrl);
+  let buf = '';
+  let injected = false;
+  let seen = 0;
+
+  function withInjection(seg) {
+    if (injected) return seg;
+    let m = seg.match(/<head\b[^>]*>/i);
+    if (m) {
+      injected = true;
+      const at = seg.indexOf(m[0]) + m[0].length;
+      return seg.slice(0, at) + dwInjection(baseUrl, baseHref, ad, bannerHtmlText) + seg.slice(at);
+    }
+    if (seen > 16384 && !/<html\b|<body\b/i.test(seg)) {
+      injected = true;
+      return dwInjection(baseUrl, baseHref, ad, bannerHtmlText) + seg;
+    }
+    return seg;
+  }
+
+  return body.pipeThrough(new TransformStream({
+    transform(chunk, controller) {
+      buf += decoder.decode(chunk, { stream: true });
+      const cut = buf.lastIndexOf('>') + 1;
+      if (cut <= 0) {
+        if (buf.length > 262144) {
+          const seg = withInjection(rewriteHtmlChunk(buf, baseUrl));
+          buf = '';
+          seen += seg.length;
+          controller.enqueue(DW_ENCODER.encode(seg));
+        }
+        return;
+      }
+      let seg = buf.slice(0, cut);
+      buf = buf.slice(cut);
+      seg = rewriteHtmlChunk(seg, baseUrl);
+      seg = withInjection(seg);
+      if (!injected) {
+        const bm = seg.match(/<body\b[^>]*>/i);
+        if (bm) {
+          injected = true;
+          const at = seg.indexOf(bm[0]) + bm[0].length;
+          seg = seg.slice(0, at) + dwInjection(baseUrl, baseHref, ad, bannerHtmlText) + seg.slice(at);
+        }
+      }
+      seen += seg.length;
+      controller.enqueue(DW_ENCODER.encode(seg));
+    },
+    flush(controller) {
+      buf += decoder.decode();
+      if (!buf) return;
+      let seg = rewriteHtmlChunk(buf, baseUrl);
+      if (!injected) { injected = true; seg = dwInjection(baseUrl, baseHref, ad, bannerHtmlText) + seg; }
+      controller.enqueue(DW_ENCODER.encode(seg));
+    },
+  }));
+}
+
+// Feuille de style : même principe, on coupe sur une frontière sûre (')', '}', ';').
+function streamCss(body, baseUrl) {
+  const decoder = new TextDecoder('utf-8');
+  let buf = '';
+  return body.pipeThrough(new TransformStream({
+    transform(chunk, controller) {
+      buf += decoder.decode(chunk, { stream: true });
+      let cut = Math.max(buf.lastIndexOf(')'), buf.lastIndexOf('}'), buf.lastIndexOf(';')) + 1;
+      if (cut <= 0) {
+        if (buf.length > 65536) { controller.enqueue(DW_ENCODER.encode(rewriteCssUrls(buf, baseUrl))); buf = ''; }
+        return;
+      }
+      const seg = buf.slice(0, cut);
+      buf = buf.slice(cut);
+      controller.enqueue(DW_ENCODER.encode(rewriteCssUrls(seg, baseUrl)));
+    },
+    flush(controller) {
+      buf += decoder.decode();
+      if (buf) controller.enqueue(DW_ENCODER.encode(rewriteCssUrls(buf, baseUrl)));
+    },
+  }));
 }
 
 export { handleFavicon, decodeEntities, proxyUrl, targetFromProxyPath, rescueTarget, resolveUrl, escapeAttr, isForbiddenHost, buildOutgoingHeaders, proxyRequest, rewriteHtml, rewriteCssUrls, escapeHtml, cookieKey, prepareRequestCookies, storeResponseCookies, errorPage, injectErrorBanner };
