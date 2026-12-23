@@ -190,8 +190,8 @@ button.icon:disabled { opacity: .32; cursor: default; }
 .omnibox:hover { border-color: var(--border-strong); }
 .omnibox:focus-within {
   background: var(--toolbar);
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--accent);
+  border-color: var(--text-dim);
+  box-shadow: 0 0 0 1px var(--text-dim);
 }
 .omnibox .site-icon { flex: 0 0 auto; display: grid; place-items: center; color: var(--text-dim); }
 .omnibox input {
@@ -256,8 +256,8 @@ iframe.visible { opacity: 1; visibility: visible; }
 }
 .nt-search:hover { border-color: var(--border-strong); }
 .nt-search:focus-within {
-  background: var(--toolbar); border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--accent); color: var(--text-mid);
+  background: var(--toolbar); border-color: var(--text-dim);
+  box-shadow: 0 0 0 1px var(--text-dim); color: var(--text-mid);
 }
 .nt-search input {
   flex: 1 1 auto; min-width: 0; height: 100%; border: none; outline: none;
@@ -266,8 +266,8 @@ iframe.visible { opacity: 1; visibility: visible; }
 .nt-search input::placeholder { color: var(--text-dim); }
 
 .shortcuts {
-  display: grid; grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 10px; width: 100%; max-width: 640px;
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px; width: 100%; max-width: 400px;
 }
 .shortcut {
   display: flex; flex-direction: column; align-items: center; gap: 9px;
@@ -283,6 +283,8 @@ iframe.visible { opacity: 1; visibility: visible; }
   background: var(--nt-card);
 }
 .shortcut .favicon img { width: 26px; height: 26px; object-fit: contain; display: block; }
+.shortcut .favicon.no-img img { display: none; }
+.shortcut .favicon:not(.no-img) .badge { display: none; }
 .shortcut .favicon .badge {
   width: 48px; height: 48px; display: grid; place-items: center;
   font-weight: 700; font-size: 20px;
@@ -364,7 +366,7 @@ iframe.visible { opacity: 1; visibility: visible; }
   border: 1px solid var(--border); border-radius: 8px;
   font-size: 13px; font-family: inherit; outline: none;
 }
-.panel input[type="text"]:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.panel input[type="text"]:focus { border-color: var(--text-dim); box-shadow: 0 0 0 1px var(--text-dim); }
 
 .btn {
   border: 1px solid transparent; border-radius: 8px; padding: 8px 16px;
@@ -385,11 +387,19 @@ iframe.visible { opacity: 1; visibility: visible; }
 }
 
 /* ------------------------------- Accessibilité ----------------------------- */
+/* Focus neutre et discret (gris), jamais de contour bleu par défaut du navigateur. */
+:focus { outline: none; }
 button:focus-visible, .tab:focus-visible, .shortcut:focus-visible,
-.theme-card:focus-visible, input:focus-visible, a:focus-visible {
-  outline: 2px solid var(--accent); outline-offset: 2px;
+.theme-card:focus-visible, a:focus-visible {
+  outline: 2px solid var(--text-dim); outline-offset: 2px;
 }
-.omnibox input:focus-visible, .nt-search input:focus-visible { outline: none; }
+input:focus-visible, textarea:focus-visible, select:focus-visible {
+  outline: 1px solid var(--text-dim); outline-offset: 1px;
+}
+.omnibox input:focus-visible, .nt-search input:focus-visible,
+.omnibox:focus-within, .nt-search:focus-within, .panel input[type="text"]:focus {
+  outline: none;
+}
 
 /* --------------------------------- Mobile ---------------------------------- */
 @media (max-width: 700px) {
@@ -430,3 +440,7 @@ button:focus-visible, .tab:focus-visible, .shortcut:focus-visible,
 @keyframes dwFadeIn { from { opacity: 0; } to { opacity: 1; } }
 @keyframes dwSlideIn { from { transform: translateX(18px); opacity: .5; } to { transform: none; opacity: 1; } }
 @keyframes dwTabIn { from { opacity: 0; transform: translateY(-4px) scale(.96); } to { opacity: 1; transform: none; } }
+
+/* Champs divers : focus neutre */
+textarea, select { font-family: inherit; }
+textarea:focus, select:focus { outline: 1px solid var(--text-dim); outline-offset: 1px; }
