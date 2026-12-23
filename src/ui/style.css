@@ -178,6 +178,7 @@ button.icon {
 button.icon:hover:not(:disabled) { background: var(--hover); }
 button.icon:active:not(:disabled) { background: var(--hover-strong); }
 button.icon:disabled { opacity: .32; cursor: default; }
+button.icon.on { background: var(--hover-strong); color: var(--accent); }
 
 .omnibox {
   flex: 1 1 auto; min-width: 0;
@@ -289,6 +290,22 @@ iframe.visible { opacity: 1; visibility: visible; }
   width: 48px; height: 48px; display: grid; place-items: center;
   font-weight: 700; font-size: 20px;
 }
+.nt-stats { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+.nt-stat {
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  min-width: 138px; padding: 10px 14px; border-radius: 12px;
+  background: var(--nt-card); color: var(--text-mid); text-align: center;
+}
+.nt-stat strong { font-size: 20px; font-weight: 700; color: var(--text); }
+.nt-stat span { font-size: 11.5px; color: var(--text-dim); }
+
+.blk-chip {
+  display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 9px; margin-right: 2px;
+  border-radius: 999px; background: var(--nt-card); color: var(--text-mid); font-size: 12px; font-weight: 600;
+  flex: 0 0 auto;
+}
+.blk-chip svg { color: var(--text-dim); }
+
 .shortcut span.name { font-size: 12px; color: var(--text-mid); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* -------------------------- Panneaux (menu, contextuel) -------------------- */
@@ -344,6 +361,8 @@ iframe.visible { opacity: 1; visibility: visible; }
 .hint { font-size: 12px; color: var(--text-dim); margin-top: 6px; line-height: 1.45; }
 .about { margin: 0 0 8px; font-size: 13px; line-height: 1.55; color: var(--text-mid); }
 .about strong { color: var(--text); }
+.about a { color: var(--accent); text-decoration: none; }
+.about a:hover { text-decoration: underline; }
 
 .theme-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .theme-card {
@@ -386,6 +405,84 @@ iframe.visible { opacity: 1; visibility: visible; }
   animation: dwFadeIn .15s ease;
 }
 
+
+/* ---------------------------- Onglets verticaux ---------------------------- */
+body[data-tabs-pos="left"], body[data-tabs-pos="right"] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: 216px minmax(0, 1fr);
+}
+body[data-tabs-pos="right"] { grid-template-columns: minmax(0, 1fr) 216px; }
+body[data-tabs-pos="left"] .chrome-titlebar,
+body[data-tabs-pos="right"] .chrome-titlebar {
+  flex-direction: column; align-items: stretch; min-height: 0; padding: 8px 6px; overflow: hidden;
+  border-right: 1px solid var(--border);
+}
+body[data-tabs-pos="right"] .chrome-titlebar { border-right: none; border-left: 1px solid var(--border); }
+body[data-tabs-pos="left"] .chrome-titlebar { grid-column: 1; grid-row: 1 / span 2; }
+body[data-tabs-pos="left"] .toolbar { grid-column: 2; grid-row: 1; }
+body[data-tabs-pos="left"] .viewport { grid-column: 2; grid-row: 2; }
+body[data-tabs-pos="right"] .chrome-titlebar { grid-column: 2; grid-row: 1 / span 2; }
+body[data-tabs-pos="right"] .toolbar { grid-column: 1; grid-row: 1; }
+body[data-tabs-pos="right"] .viewport { grid-column: 1; grid-row: 2; }
+body[data-tabs-pos="left"] .tabstrip, body[data-tabs-pos="right"] .tabstrip {
+  flex-direction: column; align-items: stretch; justify-content: flex-start; flex: 1 1 auto; min-height: 0; gap: 4px;
+}
+body[data-tabs-pos="left"] .tabs, body[data-tabs-pos="right"] .tabs {
+  flex-direction: column; align-items: stretch; flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; gap: 2px;
+}
+body[data-tabs-pos="left"] .tab, body[data-tabs-pos="right"] .tab {
+  width: 100%; max-width: none; flex: 0 0 auto; height: 34px; border-radius: 8px;
+}
+body[data-tabs-pos="left"] .tab.active::after, body[data-tabs-pos="right"] .tab.active::after { display: none; }
+body[data-tabs-pos="left"] .tab:not(.active):not(:hover) .close,
+body[data-tabs-pos="right"] .tab:not(.active):not(:hover) .close { opacity: .5; }
+body[data-tabs-pos="left"] .strip-btn, body[data-tabs-pos="right"] .strip-btn { margin: 0; align-self: flex-start; }
+body[data-tabs-pos="left"] .window-actions, body[data-tabs-pos="right"] .window-actions { justify-content: flex-end; margin-top: auto; }
+
+
+/* --------------------------------- Devtools -------------------------------- */
+.devtools {
+  position: fixed; left: 0; right: 0; bottom: 0; height: 42vh; min-height: 180px; z-index: 35;
+  display: flex; flex-direction: column;
+  background: var(--surface); color: var(--text);
+  border-top: 1px solid var(--border); box-shadow: var(--shadow);
+  font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  animation: dwFadeIn .12s ease;
+}
+.dt-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 6px 8px; border-bottom: 1px solid var(--border); flex: 0 0 auto;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
+.dt-tabs { display: flex; gap: 4px; }
+.dt-tab, .dt-mini {
+  border: none; border-radius: 7px; background: transparent; color: var(--text-dim);
+  font: inherit; font-size: 12px; padding: 5px 10px; cursor: pointer;
+}
+.dt-tab:hover, .dt-mini:hover { background: var(--hover); color: var(--text); }
+.dt-tab.active { background: var(--hover-strong); color: var(--text); }
+.dt-actions { display: flex; gap: 2px; }
+.dt-body { flex: 1 1 auto; min-height: 0; position: relative; }
+.dt-pane { position: absolute; inset: 0; overflow: auto; margin: 0; padding: 8px 12px; white-space: pre-wrap; word-break: break-all; }
+#dt-console { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+.dt-log { flex: 1 1 auto; overflow: auto; padding: 8px 12px; }
+.dt-line { padding: 2px 0; border-bottom: 1px solid var(--border); white-space: pre-wrap; word-break: break-word; }
+.dt-line.log { color: var(--text); }
+.dt-line.info { color: var(--text-mid); }
+.dt-line.warn { color: #e3b341; }
+.dt-line.error, .dt-line.err { color: var(--danger); }
+.dt-line.cmd { color: var(--accent); }
+.dt-line.res { color: var(--text-mid); }
+.dt-form { display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-top: 1px solid var(--border); flex: 0 0 auto; }
+.dt-prompt { color: var(--accent); }
+.dt-form input { flex: 1 1 auto; min-width: 0; height: 30px; border: none; background: transparent; color: var(--text); font: inherit; outline: none; }
+.dt-net-row { display: flex; gap: 10px; padding: 2px 0; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.dt-net-url { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; color: var(--text-mid); }
+.dt-net-status { flex: 0 0 auto; color: var(--text); }
+.dt-net-row.bad .dt-net-status { color: var(--danger); }
+@media (max-width: 700px) { .devtools { height: 48vh; } }
+
 /* ------------------------------- Accessibilité ----------------------------- */
 /* Focus neutre et discret (gris), jamais de contour bleu par défaut du navigateur. */
 :focus { outline: none; }
@@ -426,6 +523,15 @@ input:focus-visible, textarea:focus-visible, select:focus-visible {
 
   .panel { max-width: none; border-left: none; }
   .menu { min-width: 200px; }
+  /* Repli mobile : onglets toujours en haut, quelle que soit l'option. */
+  body[data-tabs-pos] { display: flex; flex-direction: column; }
+  body[data-tabs-pos] .chrome-titlebar { flex-direction: row; align-items: stretch; padding: 6px 6px 0; border: none; overflow: visible; min-height: 42px; }
+  body[data-tabs-pos] .tabstrip { flex-direction: row; align-items: center; }
+  body[data-tabs-pos] .tabs { flex-direction: row; align-items: flex-end; overflow-y: hidden; overflow-x: auto; gap: 3px; }
+  body[data-tabs-pos] .tab { width: auto; flex: 0 0 auto; max-width: 150px; min-width: 72px; height: 34px; font-size: 12px; padding: 0 4px 0 9px; border-radius: 9px 9px 0 0; }
+  body[data-tabs-pos] .tab.active::after { display: block; }
+  body[data-tabs-pos] .strip-btn { margin: 1px 0 0 4px; align-self: center; }
+  body[data-tabs-pos] .window-actions { margin-top: 0; }
 }
 @media (max-width: 380px) {
   .shortcuts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
