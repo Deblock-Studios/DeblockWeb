@@ -1,7 +1,7 @@
 import { BOOTSTRAP } from './bootstrap.js';
 import { adblockOnFor, getAdblock, isBlockedTarget, injectAdBlockCss } from './adblock.js';
 import { readProxyConfig, proxyViaSocket } from './upstream.js';
-import { pickUserAgent, PROXY_PREFIX, STRIPPED_HEADERS } from './ua.js';
+import { USER_AGENT, pickUserAgent, PROXY_PREFIX, STRIPPED_HEADERS } from './ua.js';
 
 // En-têtes du navigateur qui ne doivent JAMAIS partir vers le site visité :
 // adresse IP réelle, domaine/chemin du proxy, cookies bruts, indices réseau.
@@ -173,6 +173,111 @@ function buildOutgoingHeaders(request, targetUrl, selfOrigin, hostname) {
   if (requestCookies) headers.set('Cookie', requestCookies);
   else headers.delete('Cookie');
   return headers;
+}
+
+/* -------------------------------------------------------------------------- */
+/*                    Favicons des favoris (via le proxy)                     */
+/* -------------------------------------------------------------------------- */
+// Le navigateur ne contacte jamais les sites des favoris : le Worker récupère
+// le favicon (icône déclarée dans la page, sinon /favicon.ico), le met en cache
+// dans le cache Cloudflare puis le sert depuis notre domaine.
+const FAV_TYPES = /^image\/(png|jpeg|jpg|gif|webp|x-icon|vnd\.microsoft\.icon|svg\+xml|avif|bmp)(;|$)/i;
+const FAV_MAX_BYTES = 512 * 1024;
+
+function favCache() {
+  try {
+    if (typeof caches !== 'undefined' && caches.default) return caches.default;
+  } catch (e) {}
+  return null;
+}
+
+async function fetchFaviconImage(url) {
+  try {
+    const res = await fetch(url, {
+      headers: { 'User-Agent': USER_AGENT, Accept: 'image/avif,image/webp,image/png,image/svg+xml,image/*;q=0.8,*/*;q=0.5' },
+      redirect: 'follow',
+    });
+    if (!res.ok) return null;
+    const type = res.headers.get('Content-Type') || '';
+    if (!FAV_TYPES.test(type)) return null;
+    const buf = await res.arrayBuffer();
+    if (!buf || !buf.byteLength || buf.byteLength > FAV_MAX_BYTES) return null;
+    return { bytes: buf, type: type.split(';')[0].trim().toLowerCase() };
+  } catch (e) {
+    return null;
+  }
+}
+
+async function handleFavicon(url, request, env, ctx) {
+  const host = String(url.searchParams.get('h') || '').trim().toLowerCase();
+  const nocache = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
+  if (!host || host.length > 253 || !/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/.test(host) || isForbiddenHost(host)) {
+    return new Response(null, { status: 404, headers: nocache });
+  }
+  const cache = favCache();
+  const cacheKey = new Request('https://deblockweb.internal/__dw/fav?h=' + encodeURIComponent(host), { method: 'GET' });
+  if (cache) {
+    try {
+      const hit = await cache.match(cacheKey);
+      if (hit) return hit;
+    } catch (e) {}
+  }
+
+  let found = null;
+  // 1. Icônes déclarées dans la page d'accueil du site.
+  try {
+    const page = await fetch('https://' + host + '/', {
+      headers: { 'User-Agent': USER_AGENT, Accept: 'text/html,application/xhtml+xml' },
+      redirect: 'follow',
+    });
+    if (page.ok) {
+      const type = page.headers.get('Content-Type') || '';
+      if (type.indexOf('html') !== -1) {
+        const html = (await page.text()).slice(0, 200000);
+        const cands = [];
+        const linkRe = /<link\b[^>]*>/gi;
+        let m;
+        while ((m = linkRe.exec(html))) {
+          const tag = m[0];
+          const rel = (tag.match(/\brel\s*=\s*["']([^"']+)["']/i) || [])[1] || '';
+          if (!/\bicon\b/i.test(rel)) continue;
+          const href = (tag.match(/\bhref\s*=\s*["']([^"']+)["']/i) || [])[1] || '';
+          if (!href || /^data:/i.test(href)) continue;
+          const abs = resolveUrl(decodeEntities(href), 'https://' + host + '/');
+          if (!abs) continue;
+          // Les icônes « touch » et PNG/SVG sont plus nettes que les .ico : on les essaie d'abord.
+          const score = /apple-touch-icon/i.test(rel) ? 3 : /\.svg(\?|$)/i.test(abs) ? 2 : /\.png(\?|$)/i.test(abs) ? 2 : 1;
+          cands.push({ abs, score });
+        }
+        cands.sort((a, b) => b.score - a.score);
+        for (let i = 0; i < cands.length && i < 4 && !found; i++) {
+          found = await fetchFaviconImage(cands[i].abs);
+        }
+      }
+    }
+  } catch (e) {}
+
+  // 2. Repli : /favicon.ico à la racine.
+  if (!found) found = await fetchFaviconImage('https://' + host + '/favicon.ico');
+
+  if (!found) {
+    return new Response(null, { status: 404, headers: { 'Cache-Control': 'public, max-age=3600', 'X-Content-Type-Options': 'nosniff' } });
+  }
+
+  const headers = new Headers({
+    'Content-Type': found.type,
+    'Cache-Control': 'public, max-age=86400, immutable',
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer',
+  });
+  const response = new Response(found.bytes, { status: 200, headers });
+  if (cache) {
+    try {
+      const p = cache.put(cacheKey, response.clone());
+      if (ctx && ctx.waitUntil) ctx.waitUntil(p); else p.catch(function () {});
+    } catch (e) {}
+  }
+  return response;
 }
 
 async function proxyRequest(target, request, env, ctx, selfOrigin) {
@@ -506,7 +611,6 @@ function storeResponseCookies(headers, hostname) {
 }
 
 // Page d'erreur détaillée : code HTTP, URL visée, message et détail technique.
-// `message` peut contenir du texte brut : il est échappé ici.
 function errorPage(message, status, context) {
   const code = status || 500;
   const ctx = context || {};
@@ -587,4 +691,4 @@ function injectErrorBanner(html, status, statusText, url) {
   return banner + html;
 }
 
-export { decodeEntities, proxyUrl, targetFromProxyPath, rescueTarget, resolveUrl, escapeAttr, isForbiddenHost, buildOutgoingHeaders, proxyRequest, rewriteHtml, rewriteCssUrls, escapeHtml, cookieKey, prepareRequestCookies, storeResponseCookies, errorPage, injectErrorBanner };
+export { handleFavicon, decodeEntities, proxyUrl, targetFromProxyPath, rescueTarget, resolveUrl, escapeAttr, isForbiddenHost, buildOutgoingHeaders, proxyRequest, rewriteHtml, rewriteCssUrls, escapeHtml, cookieKey, prepareRequestCookies, storeResponseCookies, errorPage, injectErrorBanner };
