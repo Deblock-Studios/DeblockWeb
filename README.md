@@ -1,122 +1,134 @@
 # DeblockWeb
 
-DeblockWeb is a **web proxy browser** hosted on Cloudflare Workers. It opens in a browser tab and provides its own interface (tabs, address bar, toolbar, home page, settings) for visiting sites through a proxy.
+DeblockWeb est un **navigateur web proxy** hébergé sur Cloudflare Workers. Il s'ouvre dans un onglet du navigateur et fournit sa propre interface (onglets, barre d'adresse, barre d'outils, page d'accueil, paramètres) pour visiter des sites à travers un proxy.
 
-- Public instance: https://web.deblock-studios.workers.dev
-- Author: [Deblock Studios](https://deblock-studios.vercel.app)
-- Code: a Cloudflare Worker with no runtime dependencies.
+- Instance publique : https://web.deblock-studios.workers.dev
+- Auteur : [Deblock Studios](https://deblock-studios.vercel.app)
+- Code : un seul Worker (`src/worker.js`), sans dépendance à l'exécution.
 
-## What the project does
+## Ce que fait le projet
 
-- **Browser interface**: tabs, back / forward / reload / home buttons, integrated address bar, home page (new tab) with bookmarks and favicons, settings panel, 4 themes (dark, light, AMOLED night, ocean).
-- **Anonymization**: IP address, raw cookies, referrer and browser headers are never sent to visited sites. Each site only sees its own cookies.
-- **Ad and tracker blocker** (optional, enabled by default): built-in list + EasyList, cosmetic hiding, 451 page for navigations to a blocked domain.
-- **Discretion**: neutral tab title ("Workspace"), neutral paths (`/`, `/notes`, `/cours`, `/docs`, `/espace`...), empty favicon, `robots.txt` with `Disallow: /`, Panic button (Ctrl+Shift+X).
-- **Clear error pages**: actual HTTP code, requested URL, technical detail.
+- **Interface de navigateur** : onglets, boutons précédent / suivant / recharger / accueil, barre d'adresse intégrée (affiche toujours l'URL d'origine du site), page d'accueil (nouvel onglet) avec favoris et favicons récupérés via le proxy (`/__dw/fav`), panneau de paramètres, 4 thèmes (sombre, clair, nuit AMOLED, océan).
+- **Chargement progressif** : le HTML et le CSS sont relayés au fil de l'eau (ReadableStream / TransformStream) et réécrits par morceaux ; la page s'affiche dès réception du `<head>`.
+- **Historique par onglet** : une seule entrée par navigation réelle, avec l'URL d'origine (liens, redirections, SPA via `history.pushState` / `replaceState`).
+- **Onglets verticaux facultatifs** (gauche ou droite, désactivés par défaut, repli mobile en onglets horizontaux).
+- **Mode lecture facultatif** : titre, paragraphes, listes, citations, images et tableaux dans un Shadow DOM ; réversible d'un clic.
+- **Devtools intégrés facultatifs** : éléments / DOM, console (avec exécution de code dans l'iframe), réseau, erreurs.
+- **Compteur de pubs / traqueurs bloqués** : 24 h glissantes et page en cours, stocké uniquement dans un cookie local (`dweb_blk`), aucune donnée envoyée ailleurs.
+- **WebSockets relayés** (`wss://<notre domaine>/_p/https/...`).
+- **Anonymisation** : l'adresse IP, les cookies bruts, le référent et les en-têtes du navigateur ne sont jamais transmis aux sites visités. Chaque site ne voit que ses propres cookies (préfixés `wp_<hôte>__`).
+- **Bloqueur de publicités et de traqueurs** (facultatif, activé par défaut) : liste intégrée + EasyList, masquage cosmétique, page 451 pour les navigations vers un domaine bloqué.
+- **Discrétion** : titre d'onglet neutre (« Espace de travail »), chemins neutres (`/`, `/notes`, `/cours`, `/docs`, `/espace`...), favicon vide, `robots.txt` en `Disallow: /`, bouton Panic (Ctrl+Maj+X).
+- **Pages d'erreur claires** : code HTTP réel, URL demandée, détail technique.
 
+## Architecture du proxy
 
-## Proxy architecture
+### Principe : chemin miroir
 
-### Principle: mirror path
-
-Each visited site is served under a mirror path:
+Chaque site visité est servi sous un chemin miroir :
 
 ```
-https://web.deblock-studios.workers.dev/_p/https/example.com/folder/page.html?x=1
+https://web.deblock-studios.workers.dev/_p/https/example.com/dossier/page.html?x=1
                                      ^^^^ ^^^^^ ^^^^^^^^^^^
-                                     /_p/ protocol  host + original path
+                                     /_p/ protocole  hôte + chemin d'origine
 ```
 
-Since the original path is kept as is, relative URLs (`img/x.png`, `./chunk.js`, `../a`) resolve **natively** in the browser, without having to rewrite JavaScript.
+Comme le chemin d'origine est conservé tel quel, les URLs relatives (`img/x.png`, `./chunk.js`, `../a`) se résolvent **nativement** dans le navigateur, sans avoir à réécrire le JavaScript.
 
-### Request processing
+### Traitement d'une requête
 
-1. `handleRequest` (in `src/worker.js`):
-   - neutral home paths → interface page (`HOME_PAGE`);
-   - `/favicon.ico`, `/robots.txt` → neutral responses;
-   - `/_p/...` → `proxyRequest` to the target;
-   - otherwise → `rescueTarget` safety net (a URL that "leaked" to our domain is attached to the current site via the `dweb_origin` cookie and then re-launched in the proxy), otherwise 404.
-2. `proxyRequest`:
-   - URL validation, blocking of internal / local addresses (anti-SSRF);
-   - adblock: a listed domain is never contacted (204 for a subresource, 451 page for a navigation);
-   - `buildOutgoingHeaders`: removes all personal or proxy-specific headers (`cookie`, `referer`, `origin`, `cf-*`, `x-forwarded-*`, `sec-fetch-*`, `sec-ch-*`...), then rebuilds `Referer` / `Origin` to the target's real URL and `Cookie` with only the site's cookies;
-   - `fetch(..., { redirect: 'manual' })` (or optional outbound tunnel via `PROXY_URL`: HTTP CONNECT, SOCKS5, SOCKS4);
-   - 3xx redirects: `Location` rewritten to proxy URL, redirect cookies preserved;
-   - HTML: `rewriteHtml` rewrites URL attributes (`href`, `src`, `action`, `srcset`, forms, `style`, `<style>` tags, `<meta refresh>`...), removes CSP / `integrity` / `ping`, injects the target (`<meta name="deblockweb-target">`), the anti-ad CSS and the `BOOTSTRAP` script;
-   - CSS: `rewriteCssUrls` rewrites `url()` and `@import`;
-   - everything else (JS, images, fonts, JSON, streams) is relayed as is.
-3. `BOOTSTRAP`, injected into each HTML page, patches client-side: `fetch`, `XMLHttpRequest`, `window.open`, `target=_blank` (opens a new DeblockWeb tab), `history.pushState` / `replaceState`, `location.assign` / `replace`, `Element.setAttribute`, the `src` / `href` / `action` setters..., `navigator.sendBeacon`, `serviceWorker.register` and `document.cookie` (per-site cookie isolation).
+1. `handleRequest` (dans `src/worker.js`) :
+   - chemins d'accueil neutres → page de l'interface (`HOME_PAGE`) ;
+   - `/favicon.ico`, `/robots.txt` → réponses neutres ;
+   - `/_p/...` → `proxyRequest` vers la cible ;
+   - sinon → filet de sécurité `rescueTarget` (une URL qui a « fuité » vers notre domaine est rattachée au site courant via le cookie `dweb_origin` puis relancée dans le proxy), sinon 404.
+2. `proxyRequest` :
+   - validation de l'URL, blocage des adresses internes / locales (anti-SSRF) ;
+   - bloqueur de pubs : un domaine listé n'est jamais contacté (204 pour une sous-ressource, page 451 pour une navigation) ;
+   - `buildOutgoingHeaders` : retire tous les en-têtes personnels ou propres au proxy (`cookie`, `referer`, `origin`, `cf-*`, `x-forwarded-*`, `sec-fetch-*`, `sec-ch-*`...), puis reconstruit `Referer` / `Origin` vers l'URL réelle de la cible et `Cookie` avec uniquement les cookies du site ;
+   - `fetch(..., { redirect: 'manual' })` (ou tunnel sortant optionnel via `PROXY_URL` / `PROXY_CONFIG` : HTTP CONNECT, SOCKS5, SOCKS4) ;
+   - redirections 3xx : `Location` réécrit en URL proxy, cookies de redirection conservés ;
+   - HTML : `streamHtml` (ou `rewriteHtml` en repli) réécrit les attributs d'URL (`href`, `src`, `action`, `srcset`, formulaires, `style`, balises `<style>`, `<meta refresh>`...), retire les CSP / `integrity` / `ping`, injecte la cible (`<meta name="deblockweb-target">`), un `<base>` vers l'URL proxy du document, le CSS anti-pubs et le script `BOOTSTRAP` ;
+   - CSS : `streamCss` / `rewriteCssUrls` réécrit `url()` et `@import` au fil de l'eau ;
+   - WebSocket (`Upgrade: websocket`) : la requête est relayée telle quelle vers la cible ;
+   - le reste (JS, images, polices, JSON, flux) est relayé tel quel, **en streaming** (`response.body`).
+3. `BOOTSTRAP`, injecté dans chaque page HTML, patche côté navigateur : `fetch`, `XMLHttpRequest`, `window.open`, `target=_blank` (ouvre un nouvel onglet DeblockWeb), `history.pushState` / `replaceState`, `location.assign` / `replace`, `Element.setAttribute`, les setters `src` / `href` / `action`..., `navigator.sendBeacon`, `serviceWorker.register` et `document.cookie` (isolation des cookies par site).
 
 ### Cookies
 
-- Cookies set by a site are renamed `wp_<host>__<name>` (host without special characters) and `Path=/`.
-- `Domain` attributes are removed, `SameSite=None` without `Secure` becomes `Lax`.
-- On sending, only the target site's cookies are extracted and sent back under their original names.
-- `document.cookie` is filtered client-side by the same prefix.
-- `dweb_origin` (HttpOnly) remembers the current site for `rescueTarget`; `dweb_ab` (1/0) holds the adblock setting.
+- Les cookies posés par un site sont renommés `wp_<hôte>__<nom>` (hôte sans caractères spéciaux) et `Path=/`.
+- Les attributs `Domain` sont retirés, `SameSite=None` sans `Secure` devient `Lax`.
+- À l'envoi, seuls les cookies du site ciblé sont extraits et renvoyés sous leur nom d'origine.
+- `document.cookie` est filtré côté navigateur par le même préfixe.
+- `dweb_origin` (HttpOnly) mémorise le site courant pour `rescueTarget` ; `dweb_ab` (1/0) porte le réglage du bloqueur de pubs.
 
-### Ad blocker
+### Bloqueur de publicités
 
-- Built-in list (major ad networks and trackers) + EasyList loaded in background then cached in the isolate.
-- Only network rules `||domain^` / `||domain` without options or path are kept (no risk of breaking a site).
-- Cosmetic rules `##selector` converted to `display:none!important` (filtered selectors).
-- Setting: `ADBLOCK=off` (environment variable) or `dweb_ab=0` cookie (checkbox in settings).
+- Liste intégrée (régies et traqueurs majeurs) + EasyList chargée en arrière-plan puis mise en cache dans l'isolat.
+- Seules les règles réseau `||domaine^` / `||domaine` sans option ni chemin sont retenues (pas de risque de casser un site).
+- Règles cosmétiques `##sélecteur` converties en `display:none!important` (sélecteurs filtrés).
+- Réglage : `ADBLOCK=off` (variable d'environnement) ou cookie `dweb_ab=0` (case dans les paramètres).
 
 ### Configuration
 
-| Variable / secret | Role |
+| Variable / secret | Rôle |
 | --- | --- |
-| `ADBLOCK` | `off` to disable the blocker on the Worker side |
-| `ADBLOCK_LIST` | URL of another list in EasyList format |
-| `PROXY_URL` | Optional outbound proxy (`http://...`, `socks5://...`, `socks4://...`) |
-| `PROXY_FALLBACK` | `1` to allow a direct fallback if the outbound proxy fails |
+| `ADBLOCK` | `off` pour désactiver le bloqueur côté Worker |
+| `ADBLOCK_LIST` | URL d'une autre liste au format EasyList |
+| `PROXY_URL` | Proxy sortant optionnel (`http://...`, `socks5://...`, `socks4://...`) |
+| `PROXY_FALLBACK` | `1` pour autoriser un repli direct si le proxy sortant échoue |
 
-## Deploy
+## Déployer
 
-Prerequisites: Node.js 18+ and a Cloudflare account.
+Prérequis : Node.js 18+ et un compte Cloudflare.
 
 ```bash
+cd deblockweb
 npx wrangler deploy
 ```
 
-`wrangler.toml` defines the Worker name (`web`), the entry point (`src/worker.js`), the compatibility date and the rule that imports the interface files as text.
+`wrangler.toml` définit le nom du Worker (`web`), le point d'entrée (`src/worker.js`) et la date de compatibilité.
 
-For local development:
+Pour un développement local :
 
 ```bash
 npx wrangler dev --local --port 3000
 ```
 
-No database, no storage, no third-party resources required.
+Aucune base de données, aucun stockage, aucune ressource tierce n'est nécessaire.
 
-## Known limitations
+## Limites connues
 
-- **Cloudflare sees your IP address**: the Worker runs on Cloudflare, which remains the host and may log connections. An outbound proxy (`PROXY_URL`) moves the exit but not the entry.
-- **Sites hostile to data centers**: captchas, 403 / 419 / 429 (Google, Reddit, Hacker News, Leboncoin, Stack Overflow, Ecosia...) or anti-bot 202 responses (Amazon, Booking). Blocking comes from the site, not the proxy.
-- **`Cf-Worker` header**: Cloudflare adds `Cf-Worker: deblock-studios.workers.dev` to outgoing requests; the Worker cannot remove it.
-- **No WebSockets** (live chat, online games), **no DRM** (Netflix, Spotify...), **payments** often refused.
-- **Browser fingerprint**: time, language (`fr-FR`), screen size and browser characteristics may still allow recognition. The User-Agent is set by the Worker (generic desktop or mobile), not randomized.
-- **JavaScript not rewritten**: `BOOTSTRAP` covers common cases, but some very specific scripts (Web Workers, Service Workers, dynamic `import()`, non-patchable `Location`) may fail.
-- **No custom neutral domain**: the address `web.deblock-studios.workers.dev` remains visible in the browser bar and in history.
-- **Downloads**: relayed when the browser allows, with no guarantee for large files.
+- **Cloudflare voit votre adresse IP** : le Worker s'exécute chez Cloudflare, qui reste l'hébergeur et peut journaliser les connexions. Un proxy sortant (`PROXY_URL`) déplace la sortie mais pas l'entrée.
+- **Sites hostiles aux centres de données** : captchas, 403 / 419 / 429 (Google, Reddit, Hacker News, Leboncoin, Stack Overflow, Ecosia...) ou réponses 202 anti-bot (Amazon, Booking). Le blocage vient du site, pas du proxy.
+- **En-tête `Cf-Worker`** : Cloudflare ajoute `Cf-Worker: deblock-studios.workers.dev` aux requêtes sortantes ; le Worker ne peut pas le retirer.
+- **WebSockets relayés mais non garantis** sur tous les sites ; **pas de DRM** (Netflix, Spotify...), **paiements** souvent refusés.
+- **Empreinte du navigateur** : heure, langue (`fr-FR`), taille d'écran et caractéristiques du navigateur peuvent encore permettre une reconnaissance. Le User-Agent est fixé par le Worker (desktop ou mobile générique), pas aléatoire.
+- **JavaScript non réécrit** : le `BOOTSTRAP` couvre les cas courants, mais certains scripts très particuliers (Web Workers, Service Workers, `import()` dynamiques, `Location` non patchable) peuvent échouer.
+- **Une seule entrée d'historique par page** : le bouton retour de l'interface gère sa propre pile ; le bouton retour du navigateur ne reflète pas l'historique interne des onglets.
+- **Pas de domaine neutre personnalisé** : l'adresse `web.deblock-studios.workers.dev` reste visible dans la barre du navigateur et dans l'historique.
+- **Téléchargements** : relayés quand le navigateur le permet, sans garantie sur les gros fichiers.
 
-## Repository structure
+## Structure du dépôt
 
 ```
-README.md            this file
-wrangler.toml        Worker configuration (name, entry point, rules)
-docs/VEILLE.md       monitoring of comparable projects
+README.md            ce fichier
+wrangler.toml        configuration du Worker (nom, point d'entrée, règles)
+docs/VEILLE.md       veille sur les projets comparables
 src/
-├── worker.js        entry point: routing (home, favicon, /_p/, fallback)
-├── ua.js            User-Agent, /_p/ prefix, header lists
-├── proxy.js         proxy request, headers, cookies, rewriting, errors
-├── upstream.js      optional outbound proxy (HTTP CONNECT, SOCKS4, SOCKS5)
-├── adblock.js       ad and tracker blocker
-├── bootstrap.js     script injected into each proxied page
+├── worker.js        point d'entrée : routage (accueil, favicon, /_p/, secours), assemblage de HOME_PAGE
+├── ua.js            User-Agent, préfixe /_p/, listes d'en-têtes
+├── proxy.js         requête proxy, en-têtes, cookies, favicons, flux (streaming), relais WebSocket, compteur, erreurs
+├── upstream.js      proxy sortant optionnel (HTTP CONNECT, SOCKS4, SOCKS5)
+├── adblock.js       bloqueur de publicités et de traqueurs
+├── bootstrap.js     script injecté dans chaque page proxifiée
 └── ui/
-    ├── home.html    interface structure (home page)
-    ├── style.css    themes and layout
-    └── client.js    interface logic (tabs, address bar...)
+    ├── home.html    structure de l'interface (page d'accueil, panneaux, devtools)
+    ├── style.css    thèmes et mise en page (dont onglets verticaux, mode lecture, devtools)
+    ├── client.js    interface : onglets, barre d'adresse, historique, compteur
+    ├── client2.js   suite : URL réelle dans l'iframe, navigation SPA, raccourcis, favoris
+    ├── client3.js   suite : mode lecture, devtools intégrés
+    └── client4.js   suite : raccourcis clavier, menus, paramètres, démarrage
 ```
 
-The files `home.html`, `style.css` and `client.js` are imported as text by Wrangler (`Text` rule in `wrangler.toml`) then assembled into the `HOME_PAGE` constant.
+Les fichiers `home.html`, `style.css` et `client*.js` sont importés comme du texte par Wrangler (règle `Text` dans `wrangler.toml`) puis assemblés dans la constante `HOME_PAGE`. Le client est découpé en quatre parties contiguës (même portée JS) pour rester lisible et modifiable.
