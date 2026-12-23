@@ -6,7 +6,7 @@ preview_urls = false
 
 # Les fichiers de l'interface (HTML, CSS, JS client) sont importés comme du texte.
 rules = [
-  { type = "Text", globs = ["**/*.html", "**/*.css", "**/client.js"], fallthrough = false }
+  { type = "Text", globs = ["**/*.html", "**/*.css", "**/client.js", "**/client2.js", "**/client3.js", "**/client4.js"], fallthrough = false }
 ]
 
 [observability]

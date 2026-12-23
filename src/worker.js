@@ -3,8 +3,10 @@ import { adblockOnFor, getAdblock, isBlockedTarget } from './adblock.js';
 import homeHtml from './ui/home.html';
 import homeCss from './ui/style.css';
 import clientJs from './ui/client.js';
-import { PROXY_PREFIX } from './ua.js';
-
+import clientJs2 from './ui/client2.js';
+import clientJs3 from './ui/client3.js';
+import clientJs4 from './ui/client4.js';
+import { PROXY_PREFIX, pickUserAgent } from './ua.js';
 /**
  * DeblockWeb — Cloudflare Worker
  *
@@ -14,6 +16,12 @@ import { PROXY_PREFIX } from './ua.js';
  *     /_p/https/example.com/dossier/page.html?x=1
  * Ainsi les URLs relatives ("img/x.png", "./chunk.js", "../a") se résolvent
  * nativement avec le navigateur, sans réécrire le JavaScript.
+ *
+ * - Réécrit le HTML (liens, images, formulaires, srcset, styles, entités HTML...)
+ * - Réécrit le CSS (url(), @import)
+ * - NE réécrit PAS le JS (évite toute corruption) : un petit script injecté
+ *   patche fetch / XHR / window.open / setters de propriétés pour que le JS
+ *   d'origine continue de fonctionner à travers le proxy.
  */
 
 export default {
@@ -79,7 +87,12 @@ async function handleRequest(request, env, ctx) {
   return errorPage('Page introuvable.', 404, { title: 'Page introuvable', url: url.href });
 }
 
+/* -------------------------------------------------------------------------- */
+/*                          Encodage / décodage d'URL                         */
+/* -------------------------------------------------------------------------- */
+
 // Page d'accueil de l'interface : HTML + feuille de style + script client.
 const HOME_PAGE = homeHtml
   .replace('/*__DW_CSS__*/', () => homeCss)
-  .replace('<!--__DW_CLIENT__-->', () => '<script>\n' + clientJs + '\n</script>');
+  .replace('<!--__DW_CLIENT__-->', () => '<script>\n' + clientJs + clientJs2 + clientJs3 + clientJs4 + '\n</script>');
+
