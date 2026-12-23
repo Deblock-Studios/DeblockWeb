@@ -1,4 +1,4 @@
-import { proxyRequest, rescueTarget, errorPage, targetFromProxyPath } from './proxy.js';
+import { proxyRequest, rescueTarget, errorPage, targetFromProxyPath, handleFavicon } from './proxy.js';
 import { adblockOnFor, getAdblock, isBlockedTarget } from './adblock.js';
 import homeHtml from './ui/home.html';
 import homeCss from './ui/style.css';
@@ -14,12 +14,6 @@ import { PROXY_PREFIX } from './ua.js';
  *     /_p/https/example.com/dossier/page.html?x=1
  * Ainsi les URLs relatives ("img/x.png", "./chunk.js", "../a") se résolvent
  * nativement avec le navigateur, sans réécrire le JavaScript.
- *
- * - Réécrit le HTML (liens, images, formulaires, srcset, styles, entités HTML...)
- * - Réécrit le CSS (url(), @import)
- * - NE réécrit PAS le JS (évite toute corruption) : un petit script injecté
- *   patche fetch / XHR / window.open / setters de propriétés pour que le JS
- *   d'origine continue de fonctionner à travers le proxy.
  */
 
 export default {
@@ -51,6 +45,9 @@ async function handleRequest(request, env, ctx) {
   }
   if (url.pathname === '/favicon.ico' || url.pathname === '/favicon.svg') {
     return new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });
+  }
+  if (url.pathname === '/__dw/fav') {
+    return handleFavicon(url, request, env, ctx);
   }
   if (url.pathname === '/robots.txt') {
     return new Response('User-agent: *\nDisallow: /\n', {
