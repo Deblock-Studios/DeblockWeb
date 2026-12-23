@@ -11,101 +11,178 @@
 /*__DW_CSS__*/
 </style>
 </head>
-<body>
-  <div class="tabstrip">
-    <div class="tabs" id="tabs"></div>
-    <button type="button" class="plus" id="new-tab" title="Nouvel onglet (Ctrl+T)" aria-label="Nouvel onglet">+</button>
-    <button type="button" id="panic" class="panic" title="Panic — fermer tous les onglets (Ctrl+Maj+X)" aria-label="Panic : fermer tous les onglets">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
-    </button>
-  </div>
+<body data-theme="dark" data-tabs-pos="top">
 
-  <div class="toolbar">
+  <!-- Barre de titre : onglets (style navigateur) + actions fenêtre -->
+  <header class="chrome-titlebar" id="titlebar">
+    <div class="tabstrip" id="tabstrip">
+      <div class="tabs" id="tabs" role="tablist" aria-label="Onglets"></div>
+      <button type="button" class="strip-btn" id="new-tab" title="Nouvel onglet (Ctrl+T)" aria-label="Nouvel onglet">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+      </button>
+    </div>
+    <div class="window-actions">
+      <button type="button" id="panic" class="win-btn danger" title="Panic — fermer tous les onglets (Ctrl+Maj+X)" aria-label="Panic : fermer tous les onglets">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- Barre d'outils : navigation + barre d'adresse + actions -->
+  <div class="toolbar" id="toolbar">
     <div class="nav-buttons">
       <button type="button" id="back" class="icon" title="Précédent (Alt+←)" aria-label="Précédent" disabled>
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
       </button>
       <button type="button" id="forward" class="icon" title="Suivant (Alt+→)" aria-label="Suivant" disabled>
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>
       </button>
       <button type="button" id="reload" class="icon" title="Recharger la page" aria-label="Recharger">
-        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 4v6h-6"/><path d="M1 20v-6h6"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10"/><path d="M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 4v6h-6"/><path d="M1 20v-6h6"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10"/><path d="M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
       </button>
-      <button type="button" id="home" class="icon" title="Accueil" aria-label="Accueil">
-        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/></svg>
+      <button type="button" id="home" class="icon" title="Page d'accueil" aria-label="Page d'accueil">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/></svg>
       </button>
     </div>
 
     <form id="nav-form" class="omnibox" autocomplete="off">
-      <span class="lock">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+      <span class="site-icon" id="site-icon" aria-hidden="true">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
       </span>
-      <input id="url-input" type="text" placeholder="Rechercher ou saisir une adresse" spellcheck="false" aria-label="Adresse ou recherche" inputmode="url" autocapitalize="off" autocorrect="off">
+      <input id="url-input" type="text" placeholder="Rechercher ou saisir une adresse" spellcheck="false" aria-label="Adresse ou recherche" inputmode="url" autocapitalize="off" autocorrect="off" autocomplete="off">
+      <button type="submit" id="go" class="omni-go" title="Aller" aria-label="Aller">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+      </button>
     </form>
 
-    <button id="go" class="go" type="button">Aller</button>
-    <button type="button" id="theme-quick" class="icon" title="Changer de thème (clair / sombre)" aria-label="Changer de thème">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
-    </button>
-    <button type="button" id="settings" class="icon" title="Paramètres" aria-label="Paramètres">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-    </button>
+    <div class="toolbar-actions">
+      <button type="button" id="theme-quick" class="icon" title="Changer de thème (clair / sombre)" aria-label="Changer de thème">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+      </button>
+      <button type="button" id="settings" class="icon" title="Menu et paramètres" aria-label="Menu et paramètres" aria-haspopup="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="12" cy="19" r="1.9"/></svg>
+      </button>
+    </div>
   </div>
 
-  <div class="viewport">
-    <div id="loading"></div>
+  <!-- Zone de contenu : page d'accueil (nouvel onglet) ou page du site -->
+  <main class="viewport" id="viewport">
+    <div id="loading" aria-hidden="true"></div>
     <div id="spinner" aria-hidden="true"></div>
-    <div id="newtab" class="newtab">
-      <div class="logo">Deblock<span>Web</span><small>Naviguez librement sur le Web<br>par Deblock Studios</small></div>
-      <div class="shortcuts">
-        <div class="shortcut" data-url="https://fr.wikipedia.org"><div class="badge" style="background:#e8eaed">W</div><span class="name">Wikipédia</span></div>
-        <div class="shortcut" data-url="https://duckduckgo.com"><div class="badge" style="background:#de5833;color:#fff">D</div><span class="name">DuckDuckGo</span></div>
-        <div class="shortcut" data-url="https://www.cned.fr"><div class="badge" style="background:#1f7a5c;color:#fff">C</div><span class="name">CNED</span></div>
+    <section id="newtab" class="newtab" aria-label="Nouvel onglet">
+      <div class="nt-logo">
+        <span class="nt-mark" aria-hidden="true">
+          <svg width="34" height="34" viewBox="0 0 48 48" fill="none"><rect x="3" y="7" width="42" height="34" rx="9" fill="currentColor" opacity=".14"/><rect x="3" y="7" width="42" height="34" rx="9" stroke="currentColor" stroke-width="3"/><path d="M3 17h42" stroke="currentColor" stroke-width="3"/><circle cx="11" cy="12" r="1.7" fill="currentColor"/><circle cx="17" cy="12" r="1.7" fill="currentColor"/><circle cx="23" cy="12" r="1.7" fill="currentColor"/></svg>
+        </span>
+        <span class="nt-word">Deblock<span>Web</span></span>
       </div>
-    </div>
+      <form id="search-form" class="nt-search" autocomplete="off">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+        <input id="search-input" type="text" placeholder="Rechercher sur le Web ou saisir une adresse" spellcheck="false" aria-label="Rechercher ou saisir une adresse" autocapitalize="off" autocorrect="off">
+      </form>
+      <nav class="shortcuts" id="shortcuts" aria-label="Favoris">
+        <div class="shortcut" data-url="https://fr.wikipedia.org" tabindex="0" role="link">
+          <div class="favicon"><span class="badge" style="background:#e8eaed;color:#202124">W</span></div>
+          <span class="name">Wikipédia</span>
+        </div>
+        <div class="shortcut" data-url="https://duckduckgo.com" tabindex="0" role="link">
+          <div class="favicon"><span class="badge" style="background:#de5833;color:#fff">D</span></div>
+          <span class="name">DuckDuckGo</span>
+        </div>
+        <div class="shortcut" data-url="https://github.com" tabindex="0" role="link">
+          <div class="favicon"><span class="badge" style="background:#e8eaed;color:#202124">G</span></div>
+          <span class="name">GitHub</span>
+        </div>
+        <div class="shortcut" data-url="https://www.qwant.com" tabindex="0" role="link">
+          <div class="favicon"><span class="badge" style="background:#5c97ff;color:#fff">Q</span></div>
+          <span class="name">Qwant</span>
+        </div>
+        <div class="shortcut" data-url="https://www.cned.fr" tabindex="0" role="link">
+          <div class="favicon"><span class="badge" style="background:#1f7a5c;color:#fff">C</span></div>
+          <span class="name">CNED</span>
+        </div>
+        <div class="shortcut" data-url="https://example.com" tabindex="0" role="link">
+          <div class="favicon"><span class="badge" style="background:#8ab4f8;color:#202124">E</span></div>
+          <span class="name">Exemple</span>
+        </div>
+      </nav>
+    </section>
+  </main>
+
+  <!-- Menu principal (bouton ⋮) -->
+  <div id="menu" class="popover menu" role="menu" aria-label="Menu" hidden>
+    <button type="button" class="menu-item" data-action="new-tab" role="menuitem">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+      <span>Nouvel onglet</span><kbd>Ctrl+T</kbd>
+    </button>
+    <button type="button" class="menu-item" data-action="settings" role="menuitem">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      <span>Paramètres</span>
+    </button>
+    <button type="button" class="menu-item" data-action="panic" role="menuitem">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
+      <span>Panic — tout fermer</span><kbd>Ctrl+Maj+X</kbd>
+    </button>
+    <div class="menu-sep" role="separator"></div>
+    <button type="button" class="menu-item" data-action="about" role="menuitem">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-5M12 8h.01"/></svg>
+      <span>À propos</span>
+    </button>
   </div>
 
-  <div class="overlay" id="settings-overlay">
-    <div class="panel" role="dialog" aria-modal="true" aria-label="Paramètres">
-      <h2>Paramètres</h2>
+  <!-- Panneau de paramètres (tiroir latéral discret) -->
+  <div class="overlay" id="settings-overlay" hidden>
+    <aside class="panel" role="dialog" aria-modal="true" aria-label="Paramètres">
+      <header class="panel-head">
+        <h2>Paramètres</h2>
+        <button class="icon panel-close" id="settings-close" type="button" title="Fermer" aria-label="Fermer les paramètres">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </header>
 
-      <div class="field">
-        <span class="title">Thème</span>
-        <div class="theme-grid" id="theme-grid"></div>
+      <div class="panel-body">
+        <div class="field">
+          <span class="title">Thème</span>
+          <div class="theme-grid" id="theme-grid"></div>
+        </div>
+
+        <div class="field">
+          <span class="title">Publicités et traqueurs</span>
+          <label class="switch"><input type="checkbox" id="adblock-toggle" checked> <span>Bloquer les publicités et les traqueurs</span></label>
+          <div class="hint">Les scripts et requêtes des régies publicitaires connues sont bloqués et les bannières sont masquées. Le réglage s'applique aux prochains chargements de page.</div>
+        </div>
+
+        <div class="field">
+          <span class="title">Bouton Panic</span>
+          <label class="radio"><input type="radio" name="panic-mode" value="tabs"> <span>Fermer uniquement les onglets DeblockWeb</span></label>
+          <label class="radio"><input type="radio" name="panic-mode" value="redirect"> <span>Fermer DeblockWeb et rediriger vers une URL</span></label>
+        </div>
+
+        <div class="field" id="panic-url-field">
+          <label class="title" for="panic-url">URL de redirection (Panic)</label>
+          <input type="text" id="panic-url" placeholder="https://fr.wikipedia.org" spellcheck="false">
+          <div class="hint">Utilisée quand le Panic est réglé sur « rediriger ». Par défaut : Wikipédia.</div>
+        </div>
+
+        <div class="field" id="privacy-field">
+          <span class="title">Confidentialité</span>
+          <p class="about">DeblockWeb est un navigateur proxy réalisé par <strong>Deblock Studios</strong>.</p>
+          <p class="about"><strong>Ce qui est protégé :</strong> votre adresse IP et votre navigateur ne sont jamais transmis aux sites visités (seul le serveur DeblockWeb leur parle). Le domaine DeblockWeb n'apparaît ni dans les en-têtes, ni dans le référent envoyés aux sites. Chaque site ne voit que ses propres cookies. Aucune publicité, aucun mouchard, aucune ressource tierce n'est chargée par cette page.</p>
+          <p class="about"><strong>Limites :</strong> Cloudflare, l'hébergeur du service, voit votre adresse IP. Certains sites refusent les connexions venant d'un centre de données (captcha), et les paiements, les WebSockets (chat en direct) ou les contenus protégés (DRM) peuvent ne pas fonctionner. Un site peut encore vous reconnaître par les caractéristiques de votre navigateur (heure, langue, empreinte numérique).</p>
+          <p class="about"><strong>Astuce :</strong> le bouton <strong>Panic</strong> (ou Ctrl+Maj+X) ferme tous les onglets d'un coup. Le titre de l'onglet reste neutre (« Espace de travail »).</p>
+        </div>
       </div>
 
-      <div class="field">
-        <span class="title">Publicités et traqueurs</span>
-        <label class="switch"><input type="checkbox" id="adblock-toggle" checked> Bloquer les publicités et les traqueurs</label>
-        <div class="hint">Les scripts et requêtes des régies publicitaires connues sont bloqués et les bannières sont masquées. Le réglage s'applique aux prochains chargements de page.</div>
-      </div>
-
-      <div class="field">
-        <span class="title">Bouton Panic</span>
-        <label class="radio"><input type="radio" name="panic-mode" value="tabs"> Fermer uniquement les onglets DeblockWeb</label>
-        <label class="radio"><input type="radio" name="panic-mode" value="redirect"> Fermer DeblockWeb et rediriger vers une URL</label>
-      </div>
-
-      <div class="field" id="panic-url-field">
-        <label class="title" for="panic-url">URL de redirection (Panic)</label>
-        <input type="text" id="panic-url" placeholder="https://fr.wikipedia.org" spellcheck="false">
-        <div class="hint">Utilisée quand le Panic est réglé sur « rediriger ». Par défaut : Wikipédia.</div>
-      </div>
-
-      <div class="field">
-        <span class="title">Confidentialité</span>
-        <p class="about">DeblockWeb est un navigateur proxy réalisé par <strong>Deblock Studios</strong>.</p>
-        <p class="about"><strong>Ce qui est protégé :</strong> votre adresse IP et votre navigateur ne sont jamais transmis aux sites visités (seul le serveur DeblockWeb leur parle). Le domaine DeblockWeb n'apparaît ni dans les en-têtes, ni dans le référent envoyés aux sites. Chaque site ne voit que ses propres cookies. Aucune publicité, aucun mouchard, aucune ressource tierce n'est chargée par cette page.</p>
-        <p class="about"><strong>Limites :</strong> Cloudflare, l'hébergeur du service, voit votre adresse IP. Certains sites refusent les connexions venant d'un centre de données (captcha), et les paiements, les WebSockets (chat en direct) ou les contenus protégés (DRM) peuvent ne pas fonctionner. Un site peut encore vous reconnaître par les caractéristiques de votre navigateur (heure, langue, empreinte numérique).</p>
-        <p class="about"><strong>Astuce :</strong> le bouton <strong>Panic</strong> (ou Ctrl+Maj+X) ferme tous les onglets d'un coup. Le titre de l'onglet reste neutre (« Espace de travail »).</p>
-      </div>
-
-      <div class="actions">
+      <footer class="panel-foot">
         <button class="btn ghost" id="settings-reset" type="button">Réinitialiser</button>
-        <button class="btn primary" id="settings-close" type="button">Fermer</button>
-      </div>
-    </div>
+        <button class="btn primary" id="settings-close-2" type="button">Fermer</button>
+      </footer>
+    </aside>
   </div>
+
+  <!-- Menu contextuel (clic droit sur un onglet ou un favori) -->
+  <div id="ctxmenu" class="popover ctxmenu" role="menu" hidden></div>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
 <!--__DW_CLIENT__-->
 </body>
