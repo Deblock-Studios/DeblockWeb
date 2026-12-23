@@ -56,6 +56,12 @@ async function handleRequest(request, env, ctx) {
   }
 
   if (url.pathname.startsWith(PROXY_PREFIX)) {
+    // Ouverture directe d'une URL proxy dans l'onglet du navigateur : on sert
+    // l'interface, qui ouvrira la cible dans un onglet et affichera l'URL réelle.
+    const dest = request.headers.get('Sec-Fetch-Dest') || '';
+    if (request.method === 'GET' && dest === 'document') {
+      return new Response(HOME_PAGE, { headers: HOME_HEADERS });
+    }
     const target = targetFromProxyPath(url.pathname, url.search);
     if (!target) return errorPage('Adresse proxy invalide.', 400, {
       title: 'Adresse proxy invalide',
