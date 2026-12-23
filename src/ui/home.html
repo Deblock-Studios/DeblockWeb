@@ -56,6 +56,16 @@
     </form>
 
     <div class="toolbar-actions">
+      <button type="button" id="devtools-btn" class="icon" title="Devtools (éléments, console, réseau)" aria-label="Devtools" aria-pressed="false">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6l-5 6 5 6M16 6l5 6-5 6M13.5 4.5l-3 15"/></svg>
+      </button>
+      <button type="button" id="reader" class="icon" title="Mode lecture (texte seul, réversible)" aria-label="Mode lecture" aria-pressed="false">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4h7a3 3 0 0 1 3 3v13a2.5 2.5 0 0 0-2.5-2.5H2z"/><path d="M22 4h-7a3 3 0 0 0-3 3v13a2.5 2.5 0 0 1 2.5-2.5H22z"/></svg>
+      </button>
+      <span class="blk-chip" id="blk-chip" title="Pubs et traqueurs bloqués sur cette page" hidden>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v6c0 4.2-2.9 7.6-7 9-4.1-1.4-7-4.8-7-9V6l7-3z"/><path d="M9 12l2 2 4-4"/></svg>
+        <span id="blk-chip-n">0</span>
+      </span>
       <button type="button" id="theme-quick" class="icon" title="Changer de thème (clair / sombre)" aria-label="Changer de thème">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
       </button>
@@ -94,6 +104,10 @@
           <span class="name">CNED</span>
         </div>
       </nav>
+      <div class="nt-stats" id="nt-stats" aria-live="polite">
+        <div class="nt-stat"><strong id="stat-24h">0</strong><span>pubs / traqueurs bloqués sur 24 h</span></div>
+        <div class="nt-stat"><strong id="stat-page">0</strong><span>bloqués sur cette page</span></div>
+      </div>
     </section>
   </main>
 
@@ -152,12 +166,17 @@
           <div class="hint">Utilisée quand le Panic est réglé sur « rediriger ». Par défaut : Wikipédia.</div>
         </div>
 
-        <div class="field" id="privacy-field">
-          <span class="title">Confidentialité</span>
-          <p class="about">DeblockWeb est un navigateur proxy réalisé par <strong>Deblock Studios</strong>.</p>
-          <p class="about"><strong>Ce qui est protégé :</strong> votre adresse IP et votre navigateur ne sont jamais transmis aux sites visités (seul le serveur DeblockWeb leur parle). Le domaine DeblockWeb n'apparaît ni dans les en-têtes, ni dans le référent envoyés aux sites. Chaque site ne voit que ses propres cookies. Aucune publicité, aucun mouchard, aucune ressource tierce n'est chargée par cette page.</p>
-          <p class="about"><strong>Limites :</strong> Cloudflare, l'hébergeur du service, voit votre adresse IP. Certains sites refusent les connexions venant d'un centre de données (captcha), et les paiements, les WebSockets (chat en direct) ou les contenus protégés (DRM) peuvent ne pas fonctionner. Un site peut encore vous reconnaître par les caractéristiques de votre navigateur (heure, langue, empreinte numérique).</p>
-          <p class="about"><strong>Astuce :</strong> le bouton <strong>Panic</strong> (ou Ctrl+Maj+X) ferme tous les onglets d'un coup. Le titre de l'onglet reste neutre (« Espace de travail »).</p>
+        <div class="field">
+          <span class="title">Barre d'onglets</span>
+          <label class="radio"><input type="radio" name="tabs-pos" value="top"> <span>Horizontale (en haut)</span></label>
+          <label class="radio"><input type="radio" name="tabs-pos" value="left"> <span>Verticale à gauche</span></label>
+          <label class="radio"><input type="radio" name="tabs-pos" value="right"> <span>Verticale à droite</span></label>
+          <div class="hint">Désactivée par défaut. Sur mobile, les onglets restent en haut.</div>
+        </div>
+
+        <div class="field" id="about-field">
+          <span class="title">À propos</span>
+          <p class="about">Fait par <a href="https://deblock-studios.vercel.app" target="_blank" rel="noopener noreferrer">Deblock Studios</a></p>
         </div>
       </div>
 
@@ -167,6 +186,33 @@
       </footer>
     </aside>
   </div>
+
+  <!-- Devtools intégrés (facultatif) : éléments, console, réseau -->
+  <section id="devtools" class="devtools" hidden aria-label="Devtools">
+    <header class="dt-head">
+      <div class="dt-tabs" role="tablist">
+        <button type="button" class="dt-tab active" data-dt="dom" role="tab">Éléments</button>
+        <button type="button" class="dt-tab" data-dt="console" role="tab">Console</button>
+        <button type="button" class="dt-tab" data-dt="net" role="tab">Réseau</button>
+      </div>
+      <div class="dt-actions">
+        <button type="button" class="dt-mini" id="dt-refresh">Actualiser</button>
+        <button type="button" class="dt-mini" id="dt-clear">Effacer</button>
+        <button type="button" class="dt-mini" id="dt-close" title="Fermer les devtools" aria-label="Fermer les devtools">✕</button>
+      </div>
+    </header>
+    <div class="dt-body">
+      <pre id="dt-dom" class="dt-pane"></pre>
+      <div id="dt-console" class="dt-pane" hidden>
+        <div id="dt-log" class="dt-log"></div>
+        <form id="dt-form" class="dt-form" autocomplete="off">
+          <span class="dt-prompt">›</span>
+          <input id="dt-input" type="text" placeholder="Exécuter du JavaScript dans la page (contexte proxifié)" spellcheck="false" autocomplete="off">
+        </form>
+      </div>
+      <div id="dt-net" class="dt-pane" hidden></div>
+    </div>
+  </section>
 
   <!-- Menu contextuel (clic droit sur un onglet ou un favori) -->
   <div id="ctxmenu" class="popover ctxmenu" role="menu" hidden></div>
