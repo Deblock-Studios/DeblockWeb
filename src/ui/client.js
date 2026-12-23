@@ -1,4 +1,9 @@
 (function () {
+  'use strict';
+
+  /* ------------------------------------------------------------------ */
+  /*                              Références DOM                         */
+  /* ------------------------------------------------------------------ */
   var input = document.getElementById('url-input');
   var form = document.getElementById('nav-form');
   var goBtn = document.getElementById('go');
@@ -12,9 +17,25 @@
   var tabsEl = document.getElementById('tabs');
   var plusBtn = document.getElementById('new-tab');
   var panicBtn = document.getElementById('panic');
-  var viewport = document.querySelector('.viewport');
+  var viewport = document.getElementById('viewport');
+  var menuBtn = document.getElementById('settings');
+  var menuEl = document.getElementById('menu');
+  var ctxEl = document.getElementById('ctxmenu');
+  var toastEl = document.getElementById('toast');
+  var searchForm = document.getElementById('search-form');
+  var searchInput = document.getElementById('search-input');
+  var shortcutsEl = document.getElementById('shortcuts');
 
-  // Un onglet = { id, url, title, historyStack, histIndex, frame }.
+  // Les favicons passent par le proxy (endpoint /__dw/fav du Worker).
+  var FAVICONS_READY = false;
+
+  var GLOBE_SVG =
+    '<svg class="fav-globe" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z"/></svg>';
+
+  /* ------------------------------------------------------------------ */
+  /*                          État des onglets                           */
+  /* ------------------------------------------------------------------ */
+  // Un onglet = { id, url, title, historyStack, histIndex, frame, favHost, fresh }.
   var tabs = [];
   var activeId = null;
   var seq = 0;
@@ -51,15 +72,33 @@
     return 'https://duckduckgo.com/?q=' + encodeURIComponent(value);
   }
 
+  function hostOf(url) {
+    try { return new URL(url).hostname; } catch (e) { return ''; }
+  }
+
+  function hostLabel(url) {
+    try { return new URL(url).host; } catch (e) { return url || ''; }
+  }
+
   function setBusy(busy) {
     if (spinner) spinner.classList.toggle('on', !!busy);
     if (busy) {
-      loading.style.opacity = '1';
-      loading.style.width = '72%';
+      loading.classList.remove('done');
+      loading.classList.add('on');
+      loading.style.width = '';
     } else {
-      loading.style.width = '100%';
-      setTimeout(function () { loading.style.opacity = '0'; loading.style.width = '0'; }, 250);
+      loading.classList.remove('on');
+      loading.classList.add('done');
+      setTimeout(function () { loading.classList.remove('done'); }, 320);
     }
+  }
+
+  function toast(message) {
+    if (!toastEl) return;
+    toastEl.textContent = message;
+    toastEl.hidden = false;
+    clearTimeout(toast._t);
+    toast._t = setTimeout(function () { toastEl.hidden = true; }, 2200);
   }
 
   function activeTab() {
@@ -72,12 +111,6 @@
     return null;
   }
 
-  function hostLabel(url) {
-    try { return new URL(url).host; } catch (e) { return url || ''; }
-  }
-
-  // On affiche le TITRE de la page ; à défaut (page sans titre, encore en
-  // chargement) on montre l'hôte, et « Nouvel onglet » pour un onglet vide.
   function tabLabel(t) {
     if (t && t.title) return t.title;
     if (t && t.url) return hostLabel(t.url);
@@ -90,16 +123,43 @@
     fwdBtn.disabled = !t || t.histIndex >= t.historyStack.length - 1;
   }
 
+  /* ------------------------------------------------------------------ */
+  /*                       Rendu des onglets / barre                     */
+  /* ------------------------------------------------------------------ */
   function renderTabs() {
     tabsEl.textContent = '';
     tabs.forEach(function (t) {
       var el = document.createElement('div');
-      el.className = 'tab' + (t.id === activeId ? ' active' : '') + (t.fresh ? ' dw-enter' : '');
+      el.className = 'tab' + (t.id === activeId ? ' active' : '') + (t.fresh ? ' dw-enter' : '') + (t.favOk ? ' has-fav' : '');
       el.setAttribute('data-id', String(t.id));
+      el.setAttribute('role', 'tab');
+      el.setAttribute('aria-selected', t.id === activeId ? 'true' : 'false');
       if (t.url) el.title = t.url;
 
       var fav = document.createElement('span');
       fav.className = 'fav';
+      if (t.favOk && t.favHost) {
+        var img = document.createElement('img');
+        img.alt = '';
+        img.src = '/__dw/fav?h=' + encodeURIComponent(t.favHost);
+        img.addEventListener('error', function () {
+          t.favOk = false;
+          if (img.parentNode) img.parentNode.removeChild(img);
+          el.classList.remove('has-fav');
+          var letter = document.createElement('span');
+          letter.className = 'fav-letter';
+          letter.textContent = (t.favHost || '?').charAt(0).toUpperCase();
+          fav.appendChild(letter);
+        });
+        fav.appendChild(img);
+      }
+      var letter = document.createElement('span');
+      letter.className = 'fav-letter';
+      letter.textContent = (t.favHost || hostOf(t.url) || '?').replace(/^www\./, '').charAt(0).toUpperCase();
+      fav.appendChild(letter);
+      var globe = document.createElement('span');
+      globe.innerHTML = GLOBE_SVG;
+      fav.appendChild(globe.firstChild);
       el.appendChild(fav);
 
       var title = document.createElement('span');
@@ -111,11 +171,21 @@
       close.className = 'close';
       close.type = 'button';
       close.title = "Fermer l'onglet";
-      close.textContent = '×';
+      close.setAttribute('aria-label', "Fermer l'onglet");
+      close.innerHTML = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
       el.appendChild(close);
 
       tabsEl.appendChild(el);
     });
+  }
+
+  // Met à jour le favicon d'un onglet sans reconstruire la barre.
+  function setTabFavicon(t, host) {
+    if (!t) return;
+    if (t.favHost === host && t.favOk) return;
+    t.favHost = host || '';
+    t.favOk = FAVICONS_READY && !!host;
+    renderTabs();
   }
 
   // Affiche l'iframe de l'onglet actif, ou la page d'accueil si l'onglet est vide.
@@ -126,7 +196,7 @@
     });
     if (t && t.url) newtab.classList.add('hidden');
     else newtab.classList.remove('hidden');
-    input.value = t && t.url ? t.url : '';
+    if (document.activeElement !== input) input.value = t && t.url ? t.url : '';
     updateButtons();
   }
 
@@ -138,10 +208,15 @@
     if (!(activeTab() && activeTab().url)) input.focus();
   }
 
+  /* ------------------------------------------------------------------ */
+  /*                        Navigation et historique                     */
+  /* ------------------------------------------------------------------ */
   function navigateTo(tab, url, push) {
     setBusy(true);
-    if (url !== tab.url) tab.title = '';
+    if (url !== tab.url) { tab.title = ''; }
     tab.url = url;
+    tab.pendingUrl = url;
+    setTabFavicon(tab, hostOf(url));
     tab.frame.src = toProxyPath(url);
     if (push !== false) {
       tab.historyStack = tab.historyStack.slice(0, tab.histIndex + 1);
@@ -154,7 +229,10 @@
 
   function createTab(url) {
     seq++;
-    var tab = { id: seq, url: '', title: '', historyStack: [], histIndex: -1, frame: null, fresh: true };
+    var tab = {
+      id: seq, url: '', title: '', historyStack: [], histIndex: -1,
+      frame: null, fresh: true, favHost: '', favOk: false, pendingUrl: ''
+    };
     var frame = document.createElement('iframe');
     frame.title = 'Contenu';
     frame.setAttribute(
@@ -168,8 +246,7 @@
     activeId = tab.id;
     if (url) navigateTo(tab, url, true);
     else { renderTabs(); applyActive(); }
-    // L'animation d'entrée ne doit pas rejouer aux rendus suivants.
-    setTimeout(function () { tab.fresh = false; }, 240);
+    setTimeout(function () { tab.fresh = false; }, 220);
     return tab;
   }
 
@@ -188,16 +265,20 @@
     applyActive();
   }
 
-  // Fermeture d'un onglet avec un court fondu de sortie.
   function closeTab(id) {
     if (!findTab(id)) return;
     var el = tabsEl.querySelector('.tab[data-id="' + id + '"]');
     if (el && !el.classList.contains('dw-leave')) {
       el.classList.add('dw-leave');
-      setTimeout(function () { removeTab(id); }, 160);
+      setTimeout(function () { removeTab(id); }, 140);
       return;
     }
     removeTab(id);
+  }
+
+  function closeOtherTabs(id) {
+    tabs.slice().forEach(function (t) { if (t.id !== id) removeTab(t.id); });
+    activateTab(id);
   }
 
   // Panic : ferme d'un coup TOUS les onglets (et leurs iframes).
@@ -226,10 +307,12 @@
       var target = fromProxyPath(loc.pathname, loc.search);
       if (target && loc.hash) target += loc.hash;
       if (target) {
+        var prevHost = tab.favHost;
         tab.url = target;
         if (tab.historyStack.length) tab.historyStack[tab.histIndex] = target;
         if (tab.id === activeId) { input.value = target; updateButtons(); }
-        changed = true;
+        var h = hostOf(target);
+        if (h !== prevHost || (!tab.favOk && FAVICONS_READY)) { tab.favHost = h; tab.favOk = FAVICONS_READY && !!h; changed = true; }
       }
     } catch (e) {}
     if (changed) renderTabs();
@@ -238,14 +321,22 @@
   function navigate(url, push) {
     if (!url) return;
     var t = activeTab();
-    if (!t) t = createTab(); // aucun onglet ouvert : on en crée un
+    if (!t) t = createTab();
     navigateTo(t, url, push);
+  }
+
+  function openInNewTab(url) {
+    if (!url) return;
+    createTab(url);
   }
 
   function goHome() {
     var t = activeTab();
     if (t) {
       t.url = '';
+      t.title = '';
+      t.favHost = '';
+      t.favOk = false;
       t.historyStack = [];
       t.histIndex = -1;
       t.frame.src = 'about:blank';
@@ -258,23 +349,36 @@
   function submitOmnibox() {
     var url = normalizeUrl(input.value);
     if (url) navigate(url, true);
+    else input.blur();
   }
 
-  form.addEventListener('submit', function (e) {
-    e.preventDefault();
-    submitOmnibox();
-  });
+  /* ------------------------------------------------------------------ */
+  /*                          Événements principaux                      */
+  /* ------------------------------------------------------------------ */
+  form.addEventListener('submit', function (e) { e.preventDefault(); submitOmnibox(); });
   goBtn.addEventListener('click', submitOmnibox);
+  input.addEventListener('focus', function () { input.select(); });
+  input.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') { input.blur(); applyActive(); }
+  });
+
+  if (searchForm) {
+    searchForm.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var url = normalizeUrl(searchInput.value);
+      if (url) { searchInput.value = ''; navigate(url, true); }
+    });
+  }
 
   backBtn.addEventListener('click', function () {
     var t = activeTab();
-    if (t && t.histIndex > 0) { t.histIndex--; navigate(t.historyStack[t.histIndex], false); }
+    if (t && t.histIndex > 0) { t.histIndex--; navigateTo(t, t.historyStack[t.histIndex], false); }
   });
   fwdBtn.addEventListener('click', function () {
     var t = activeTab();
     if (t && t.histIndex < t.historyStack.length - 1) {
       t.histIndex++;
-      navigate(t.historyStack[t.histIndex], false);
+      navigateTo(t, t.historyStack[t.histIndex], false);
     }
   });
   reloadBtn.addEventListener('click', function () {
@@ -286,52 +390,188 @@
     }
   });
   homeBtn.addEventListener('click', goHome);
-
-  // Nouvel onglet.
   plusBtn.addEventListener('click', function () { createTab(); });
+  panicBtn.addEventListener('click', function (e) { e.preventDefault(); runPanic(); });
 
-  // Panic : comportement réglable (fermer les onglets, ou quitter + rediriger).
-  panicBtn.addEventListener('click', function (e) {
-    e.preventDefault();
-    runPanic();
-  });
-
-  // Clic dans la barre d'onglets : fermer (croix) ou activer.
   tabsEl.addEventListener('click', function (e) {
-    var el = e.target;
-    var tabEl = el.closest ? el.closest('.tab') : null;
+    var tabEl = e.target.closest ? e.target.closest('.tab') : null;
     if (!tabEl) return;
     var id = Number(tabEl.getAttribute('data-id'));
-    if (el.closest && el.closest('.close')) { closeTab(id); return; }
+    if (e.target.closest && e.target.closest('.close')) { closeTab(id); return; }
     activateTab(id);
   });
-
-  newtab.addEventListener('click', function (e) {
-    var el = e.target.closest ? e.target.closest('[data-url]') : null;
-    if (el) navigate(el.getAttribute('data-url'), true);
+  tabsEl.addEventListener('dblclick', function (e) {
+    var tabEl = e.target.closest ? e.target.closest('.tab') : null;
+    if (tabEl) createTab();
+  });
+  tabsEl.addEventListener('contextmenu', function (e) {
+    var tabEl = e.target.closest ? e.target.closest('.tab') : null;
+    if (!tabEl) return;
+    e.preventDefault();
+    var id = Number(tabEl.getAttribute('data-id'));
+    var t = findTab(id);
+    if (!t) return;
+    openContextMenu(e.clientX, e.clientY, [
+      { label: 'Recharger', action: function () { activateTab(id); reloadBtn.click(); }, disabled: !t.url },
+      { label: 'Nouvel onglet', action: function () { createTab(); } },
+      { label: 'Dupliquer', action: function () { if (t.url) createTab(t.url); }, disabled: !t.url },
+      { sep: true },
+      { label: 'Fermer', action: function () { closeTab(id); } },
+      { label: 'Fermer les autres onglets', action: function () { closeOtherTabs(id); }, disabled: tabs.length < 2 },
+      { label: 'Tout fermer (Panic)', action: runPanic, danger: true }
+    ]);
   });
 
+  // Onglet vide de la barre d'onglets : clic droit => nouvel onglet.
+  document.getElementById('titlebar').addEventListener('contextmenu', function (e) {
+    if (e.target.closest && e.target.closest('.tab')) return;
+    e.preventDefault();
+    openContextMenu(e.clientX, e.clientY, [
+      { label: 'Nouvel onglet', action: function () { createTab(); } }
+    ]);
+  });
+
+  /* -------------------------- Favoris (nouvel onglet) ----------------------- */
+  function shortcutUrl(el) { return el.getAttribute('data-url'); }
+
+  shortcutsEl.addEventListener('click', function (e) {
+    var el = e.target.closest ? e.target.closest('.shortcut') : null;
+    if (!el) return;
+    var url = shortcutUrl(el);
+    if (e.ctrlKey || e.metaKey) openInNewTab(url);
+    else navigate(url, true);
+  });
+  shortcutsEl.addEventListener('auxclick', function (e) {
+    if (e.button !== 1) return;
+    var el = e.target.closest ? e.target.closest('.shortcut') : null;
+    if (el) { e.preventDefault(); openInNewTab(shortcutUrl(el)); }
+  });
+  shortcutsEl.addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    var el = e.target.closest ? e.target.closest('.shortcut') : null;
+    if (!el) return;
+    e.preventDefault();
+    navigate(shortcutUrl(el), true);
+  });
+  shortcutsEl.addEventListener('contextmenu', function (e) {
+    var el = e.target.closest ? e.target.closest('.shortcut') : null;
+    if (!el) return;
+    e.preventDefault();
+    var url = shortcutUrl(el);
+    openContextMenu(e.clientX, e.clientY, [
+      { label: 'Ouvrir', action: function () { navigate(url, true); } },
+      { label: 'Ouvrir dans un nouvel onglet', action: function () { openInNewTab(url); } },
+      { label: "Copier l'adresse", action: function () { copyText(url); } }
+    ]);
+  });
+
+  function copyText(text) {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(function () { toast('Adresse copiée'); }, function () { toast('Copie impossible'); });
+        return;
+      }
+    } catch (e) {}
+    toast('Copie impossible');
+  }
+
+  /* ------------------------- Raccourcis clavier ---------------------------- */
   document.addEventListener('keydown', function (e) {
     var mod = e.ctrlKey || e.metaKey;
-    if (mod && (e.key === 'l' || e.key === 'L')) {
+    if (mod && !e.altKey && (e.key === 'l' || e.key === 'L')) {
       e.preventDefault(); input.focus(); input.select();
-    } else if (mod && (e.key === 't' || e.key === 'T')) {
+    } else if (mod && !e.altKey && (e.key === 't' || e.key === 'T')) {
       e.preventDefault(); createTab();
-    } else if (mod && (e.key === 'w' || e.key === 'W')) {
+    } else if (mod && !e.altKey && (e.key === 'w' || e.key === 'W')) {
       e.preventDefault();
       var t = activeTab();
       if (t) closeTab(t.id);
     } else if (mod && e.shiftKey && (e.key === 'x' || e.key === 'X')) {
-      e.preventDefault();
-      runPanic();
+      e.preventDefault(); runPanic();
+    } else if (mod && !e.altKey && (e.key === 'r' || e.key === 'R')) {
+      e.preventDefault(); reloadBtn.click();
+    } else if (e.key === 'Escape') {
+      closePopovers();
     }
-    if (e.altKey && e.key === 'ArrowLeft') backBtn.click();
-    if (e.altKey && e.key === 'ArrowRight') fwdBtn.click();
+    if (e.altKey && e.key === 'ArrowLeft') { e.preventDefault(); backBtn.click(); }
+    if (e.altKey && e.key === 'ArrowRight') { e.preventDefault(); fwdBtn.click(); }
   });
 
-  /* ---------------------------------------------------------------- */
-  /*          Paramètres (thème + comportement du bouton Panic)        */
-  /* ---------------------------------------------------------------- */
+  /* ------------------------------------------------------------------ */
+  /*                    Menu principal et menu contextuel                 */
+  /* ------------------------------------------------------------------ */
+  function closePopovers() {
+    if (menuEl) menuEl.hidden = true;
+    if (ctxEl) ctxEl.hidden = true;
+  }
+
+  function placePopover(el, x, y, anchorRect) {
+    el.hidden = false;
+    var r = el.getBoundingClientRect();
+    var left = x, top = y;
+    if (anchorRect) {
+      left = Math.min(anchorRect.right - r.width, window.innerWidth - r.width - 8);
+      top = anchorRect.bottom + 6;
+    }
+    left = Math.max(8, Math.min(left, window.innerWidth - r.width - 8));
+    top = Math.max(8, Math.min(top, window.innerHeight - r.height - 8));
+    el.style.left = left + 'px';
+    el.style.top = top + 'px';
+  }
+
+  function openMenu() {
+    closePopovers();
+    var r = menuBtn.getBoundingClientRect();
+    placePopover(menuEl, 0, 0, r);
+  }
+
+  function openContextMenu(x, y, items) {
+    closePopovers();
+    ctxEl.textContent = '';
+    items.forEach(function (item) {
+      if (item.sep) {
+        var sep = document.createElement('div');
+        sep.className = 'menu-sep';
+        ctxEl.appendChild(sep);
+        return;
+      }
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'menu-item' + (item.danger ? ' danger' : '');
+      btn.setAttribute('role', 'menuitem');
+      btn.textContent = item.label;
+      if (item.disabled) { btn.disabled = true; btn.style.opacity = '.45'; btn.style.cursor = 'default'; }
+      btn.addEventListener('click', function () {
+        closePopovers();
+        if (!item.disabled) item.action();
+      });
+      ctxEl.appendChild(btn);
+    });
+    placePopover(ctxEl, x, y, null);
+  }
+
+  if (menuEl) {
+    menuEl.addEventListener('click', function (e) {
+      var item = e.target.closest ? e.target.closest('.menu-item') : null;
+      if (!item) return;
+      var action = item.getAttribute('data-action');
+      closePopovers();
+      if (action === 'new-tab') createTab();
+      else if (action === 'settings') openSettings();
+      else if (action === 'panic') runPanic();
+      else if (action === 'about') { openSettings(); var f = document.getElementById('privacy-field'); if (f) f.scrollIntoView({ block: 'start' }); }
+    });
+  }
+
+  document.addEventListener('click', function (e) {
+    if (menuEl && !menuEl.hidden && !menuEl.contains(e.target) && e.target !== menuBtn && !menuBtn.contains(e.target)) menuEl.hidden = true;
+    if (ctxEl && !ctxEl.hidden && !ctxEl.contains(e.target)) ctxEl.hidden = true;
+  });
+  window.addEventListener('resize', closePopovers);
+
+  /* ------------------------------------------------------------------ */
+  /*                             Paramètres                              */
+  /* ------------------------------------------------------------------ */
   var SETTINGS_KEY = 'deblockweb_settings';
   var DEFAULTS = { theme: 'dark', panicMode: 'tabs', panicUrl: 'https://fr.wikipedia.org', adblock: true };
   var THEMES = [
@@ -356,15 +596,15 @@
     } catch (e) {}
   }
 
+  function saveSettings() {
+    try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (e) {}
+  }
+
   // Le worker lit ce cookie pour savoir s'il doit bloquer pubs et traqueurs.
   function applyAdblockCookie() {
     try {
       document.cookie = 'dweb_ab=' + (settings.adblock !== false ? '1' : '0') + '; Path=/; SameSite=Lax; Max-Age=31536000';
     } catch (e) {}
-  }
-
-  function saveSettings() {
-    try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (e) {}
   }
 
   function applyTheme() {
@@ -384,8 +624,6 @@
   function runPanic() {
     if (settings.panicMode === 'redirect') {
       var url = normalizePanicUrl(settings.panicUrl);
-      // window.close() n'est autorisé que pour une fenêtre ouverte par script :
-      // on tente de fermer DeblockWeb, puis on redirige l'onglet courant.
       try { window.close(); } catch (e) {}
       setTimeout(function () { try { location.replace(url); } catch (e) {} }, 40);
       return;
@@ -396,7 +634,8 @@
   var overlay = document.getElementById('settings-overlay');
   var themeGrid = document.getElementById('theme-grid');
   var panicUrlInput = document.getElementById('panic-url');
-  var settingsBtn = document.getElementById('settings');
+  var adblockToggle = document.getElementById('adblock-toggle');
+  var modeRadios = document.querySelectorAll('input[name="panic-mode"]');
 
   function renderThemeCards() {
     themeGrid.textContent = '';
@@ -404,6 +643,9 @@
       var card = document.createElement('div');
       card.className = 'theme-card' + (t.id === settings.theme ? ' selected' : '');
       card.setAttribute('data-theme-id', t.id);
+      card.setAttribute('tabindex', '0');
+      card.setAttribute('role', 'button');
+      card.setAttribute('aria-pressed', t.id === settings.theme ? 'true' : 'false');
       var dot = document.createElement('span');
       dot.className = 'theme-dot';
       dot.style.background = t.dot;
@@ -416,9 +658,6 @@
     });
   }
 
-  var modeRadios = document.querySelectorAll('input[name="panic-mode"]');
-  var adblockToggle = document.getElementById('adblock-toggle');
-
   function syncSettingsUi() {
     renderThemeCards();
     for (var i = 0; i < modeRadios.length; i++) modeRadios[i].checked = modeRadios[i].value === settings.panicMode;
@@ -427,12 +666,25 @@
     if (adblockToggle) adblockToggle.checked = settings.adblock !== false;
   }
 
-  function openSettings() { syncSettingsUi(); overlay.classList.add('open'); }
-  function closeSettings() { overlay.classList.remove('open'); }
+  function openSettings() {
+    syncSettingsUi();
+    overlay.hidden = false;
+  }
+  function closeSettings() { overlay.hidden = true; }
 
   themeGrid.addEventListener('click', function (e) {
     var card = e.target.closest ? e.target.closest('[data-theme-id]') : null;
     if (!card) return;
+    settings.theme = card.getAttribute('data-theme-id');
+    saveSettings();
+    applyTheme();
+    renderThemeCards();
+  });
+  themeGrid.addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    var card = e.target.closest ? e.target.closest('[data-theme-id]') : null;
+    if (!card) return;
+    e.preventDefault();
     settings.theme = card.getAttribute('data-theme-id');
     saveSettings();
     applyTheme();
@@ -459,7 +711,7 @@
     settings.theme = settings.theme === 'light' ? 'dark' : 'light';
     saveSettings();
     applyTheme();
-    if (overlay.classList.contains('open')) renderThemeCards();
+    if (!overlay.hidden) renderThemeCards();
   });
 
   panicUrlInput.addEventListener('input', function () {
@@ -472,8 +724,13 @@
     panicUrlInput.value = settings.panicUrl;
   });
 
-  settingsBtn.addEventListener('click', openSettings);
+  if (menuBtn && menuEl) menuBtn.addEventListener('click', function (e) {
+    e.stopPropagation();
+    if (menuEl.hidden) openMenu(); else menuEl.hidden = true;
+  });
+
   document.getElementById('settings-close').addEventListener('click', closeSettings);
+  document.getElementById('settings-close-2').addEventListener('click', closeSettings);
   document.getElementById('settings-reset').addEventListener('click', function () {
     settings = { theme: DEFAULTS.theme, panicMode: DEFAULTS.panicMode, panicUrl: DEFAULTS.panicUrl, adblock: DEFAULTS.adblock };
     saveSettings();
@@ -485,12 +742,12 @@
     if (e.target === overlay) closeSettings();
   });
   document.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape' && overlay.classList.contains('open')) closeSettings();
+    if (e.key === 'Escape' && !overlay.hidden) closeSettings();
   });
 
-  // Point d'entrée pour le bootstrap des pages proxifiées : leurs liens
-  // target=_blank et leurs appels à window.open doivent créer un onglet
-  // DeblockWeb plutôt qu'un onglet du navigateur.
+  /* ------------------------------------------------------------------ */
+  /*            Pont avec le bootstrap des pages proxifiées              */
+  /* ------------------------------------------------------------------ */
   window.__deblockOpenTab = function (absUrl) {
     try {
       var t = createTab(absUrl);
@@ -500,15 +757,18 @@
   window.addEventListener('message', function (e) {
     if (e.origin !== location.origin) return;
     var d = e.data;
-    if (!d || d.__deblock !== 'openTab' || !d.url) return;
-    window.__deblockOpenTab(d.url);
+    if (!d || !d.__deblock) return;
+    if (d.__deblock === 'openTab' && d.url) window.__deblockOpenTab(d.url);
   });
 
+  /* ------------------------------------------------------------------ */
+  /*                              Démarrage                              */
+  /* ------------------------------------------------------------------ */
   loadSettings();
   applyTheme();
   applyAdblockCookie();
 
-  // Un premier onglet vide : la page d'accueil est affichée.
+  // Un premier onglet vide : la page d'accueil (nouvel onglet) est affichée.
   createTab();
   input.focus();
 })();
