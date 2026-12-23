@@ -1,0 +1,13 @@
+name = "web"
+main = "src/worker.js"
+compatibility_date = "2026-10-04"
+workers_dev = true
+preview_urls = false
+
+# Les fichiers de l'interface (HTML, CSS, JS client) sont importés comme du texte.
+rules = [
+  { type = "Text", globs = ["**/*.html", "**/*.css", "**/client.js"], fallthrough = false }
+]
+
+[observability]
+enabled = false
